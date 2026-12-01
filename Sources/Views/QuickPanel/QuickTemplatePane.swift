@@ -119,6 +119,7 @@ struct QuickTemplatePane: View {
             }
             .padding(.vertical, 6)
         }
+        .hideScrollerTrack()
         .onChange(of: selectedTemplateID) { _, newID in
             scrollToSelection(newID, proxy: proxy)
         }
@@ -140,15 +141,32 @@ struct QuickTemplatePane: View {
                 .fixedSize()
             ForEach(placeholders, id: \.self) { name in
                 TextField(name, text: fillBinding(name))
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.small)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    )
                     .frame(maxWidth: 180)
                     .focused($focusedFillField, equals: name)
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(PasteMemoVisualStyle.subtleFill)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.045))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
     }
 
     // MARK: - Rows
@@ -163,8 +181,8 @@ struct QuickTemplatePane: View {
                     .font(.system(size: 14, weight: .medium))
                     .frame(width: 28, height: 28)
                     .background(
-                        isSelected ? Color.accentColor.opacity(0.22) : PasteMemoVisualStyle.subtleFill,
-                        in: RoundedRectangle(cornerRadius: 6)
+                        isSelected ? Color.accentColor.opacity(0.20) : PasteMemoVisualStyle.subtleFill,
+                        in: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.thumbRadius, style: .continuous)
                     )
                 VStack(alignment: .leading, spacing: 3) {
                     Text(displayName(of: template))
@@ -177,7 +195,7 @@ struct QuickTemplatePane: View {
                 }
                 Spacer()
                 if let shortcut = shortcutIndex(of: template) {
-                    keycap("⌘\(shortcut)")
+                    GlassKeyCap(text: "⌘\(shortcut)", highlighted: isSelected)
                 }
             }
             .padding(.horizontal, 8)
@@ -185,11 +203,11 @@ struct QuickTemplatePane: View {
             .contentShape(Rectangle())
             .background(
                 isSelected ? Color.accentColor.opacity(0.14) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 8)
+                in: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.28) : Color.clear)
+                RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous)
+                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.28) : Color.clear, lineWidth: 0.75)
             )
         }
         .buttonStyle(.plain)

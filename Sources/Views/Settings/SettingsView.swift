@@ -7,6 +7,8 @@ import Carbon
 /// 这里只负责这一栏的内容；宽度和分隔线由那边管。
 struct SettingsSidebar: View {
     @EnvironmentObject private var nav: SettingsNavigationModel
+    @Environment(\.controlActiveState) private var controlActiveState
+    @State private var hoveredCategory: SettingsCategory?
 
     var body: some View {
         ScrollView {
@@ -29,35 +31,46 @@ struct SettingsSidebar: View {
         .padding(.bottom, 10)
     }
 
-    /// 侧边栏一行：彩色圆角图标块 + 页名，尺寸照系统设置。
-    ///
-    /// 不用 `List`：它底层是 NSTableView，首次填充时行带着插入动画从下往上滑进来，
-    /// 打开窗口能明显看见图标「噗」一下窜上去（实测 AppKit 那层的 frame / insets
-    /// 全程不动，动的就是这个行插入动画），SwiftUI 侧的 `.transaction` 压不住它。
-    /// 侧边栏统共十来行固定项，不需要虚拟化，自绘反而把留白和行高抓得更准。
+    /// 侧边栏一行：彩色圆角图标块（带顶光微描边）+ 失焦降饱和选中胶囊 + 悬停微高亮
     private func sidebarRow(_ category: SettingsCategory) -> some View {
         let isSelected = nav.selection == category
+        let isHovered = hoveredCategory == category
+        let windowActive = controlActiveState != .inactive
+        let activeHighlight = isSelected && windowActive
         return HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(category.tileColor.gradient)
                 .frame(width: 22, height: 22)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5)
+                )
                 .overlay(
                     Image(systemName: category.icon)
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.white)
                 )
             Text(L10n.tr(category.titleKey))
-                .font(.system(size: 13))
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                .foregroundStyle(activeHighlight ? Color.white : Color.primary)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isSelected ? Color.accentColor : Color.clear)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(
+                    isSelected
+                        ? (windowActive ? Color.accentColor : Color.primary.opacity(0.11))
+                        : (isHovered ? Color.primary.opacity(0.05) : Color.clear)
+                )
         )
         .contentShape(Rectangle())
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.1)) {
+                hoveredCategory = hovering ? category : (hoveredCategory == category ? nil : hoveredCategory)
+            }
+        }
         .onTapGesture { nav.select(category) }
         .pointerCursor()
     }

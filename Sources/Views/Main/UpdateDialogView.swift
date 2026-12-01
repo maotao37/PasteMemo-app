@@ -188,6 +188,8 @@ struct UpdateDialogView: View {
 
 struct MarkdownWebView: NSViewRepresentable {
     let markdown: String
+    @AppStorage("appearanceMode") private var appearanceMode = "system"
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeNSView(context: Context) -> WKWebView {
         let webView = WKWebView()
@@ -196,24 +198,25 @@ struct MarkdownWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        webView.loadHTMLString(buildHTML(from: markdown), baseURL: nil)
+        let isDark: Bool
+        switch appearanceMode {
+        case "dark": isDark = true
+        case "light": isDark = false
+        default: isDark = colorScheme == .dark
+        }
+        webView.loadHTMLString(buildHTML(from: markdown, isDark: isDark), baseURL: nil)
     }
 
-    private func buildHTML(from md: String) -> String {
-        """
+    private func buildHTML(from md: String, isDark: Bool) -> String {
+        let themeClass = isDark ? "theme-dark" : "theme-light"
+        return """
         <!DOCTYPE html>
         <html><head><meta charset="utf-8"><style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-            font-size: 13px; line-height: 1.6; color: #e4e4ec;
+            font-size: 13px; line-height: 1.6;
             padding: 16px; -webkit-font-smoothing: antialiased;
-        }
-        @media (prefers-color-scheme: light) {
-            body { color: #1a1a2e; }
-            code { background: rgba(0,0,0,.06); }
-            pre { background: rgba(0,0,0,.04); }
-            blockquote { border-color: rgba(0,0,0,.15); color: #555; }
         }
         h1 { font-size: 1.5em; margin: 0.6em 0 0.4em; }
         h2 { font-size: 1.3em; margin: 0.6em 0 0.4em; }
@@ -223,21 +226,34 @@ struct MarkdownWebView: NSViewRepresentable {
         li { margin: 0.2em 0; }
         code {
             font-family: 'SF Mono', Menlo, monospace; font-size: 0.9em;
-            background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 3px;
+            padding: 1px 5px; border-radius: 4px;
         }
         pre {
-            background: rgba(255,255,255,.05); padding: 10px;
-            border-radius: 6px; overflow-x: auto; margin: 0.5em 0;
+            padding: 10px;
+            border-radius: 8px; overflow-x: auto; margin: 0.5em 0;
         }
-        pre code { background: none; padding: 0; }
+        pre code { background: none !important; padding: 0; }
         blockquote {
-            border-left: 3px solid rgba(255,255,255,.2);
-            padding-left: 12px; margin: 0.5em 0; color: #8888a0;
+            padding-left: 12px; margin: 0.5em 0;
         }
         strong { font-weight: 600; }
-        hr { border: none; border-top: 1px solid rgba(255,255,255,.1); margin: 0.8em 0; }
+        hr { border: none; margin: 0.8em 0; }
         a { color: #F97316; }
-        </style></head><body>\(markdownToHTML(md))</body></html>
+
+        /* 默认与显式深色主题 */
+        body.theme-dark { color: #e4e4ec; }
+        body.theme-dark code { background: rgba(255,255,255,.08); }
+        body.theme-dark pre { background: rgba(255,255,255,.05); }
+        body.theme-dark blockquote { border-left: 3px solid rgba(255,255,255,.2); color: #9c9cb4; }
+        body.theme-dark hr { border-top: 1px solid rgba(255,255,255,.12); }
+
+        /* 显式浅色主题置于后方，确保覆盖深色默认规则 */
+        body.theme-light { color: #1a1a2e; }
+        body.theme-light code { background: rgba(0,0,0,.06); }
+        body.theme-light pre { background: rgba(0,0,0,.045); }
+        body.theme-light blockquote { border-left: 3px solid rgba(0,0,0,.18); color: #555; }
+        body.theme-light hr { border-top: 1px solid rgba(0,0,0,.1); }
+        </style></head><body class="\(themeClass)">\(markdownToHTML(md))</body></html>
         """
     }
 

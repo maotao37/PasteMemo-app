@@ -51,6 +51,27 @@ func connectSocket() -> Int32? {
     return fd
 }
 
+// MARK: - 套接字发送辅助
+
+/// 循环写满全部字节，避免单次 send 截断大体积报文或被 EINTR 中断
+func sendAll(fd: Int32, data: Data) -> Bool {
+    data.withUnsafeBytes { rawBuf in
+        guard let base = rawBuf.baseAddress else { return true }
+        var offset = 0
+        while offset < rawBuf.count {
+            let sent = Darwin.send(fd, base.advanced(by: offset), rawBuf.count - offset, 0)
+            if sent > 0 {
+                offset += sent
+            } else if sent < 0 && errno == EINTR {
+                continue
+            } else {
+                return false
+            }
+        }
+        return true
+    }
+}
+
 // MARK: - Offline 模式: 仍能处理 initialize / tools/list
 
 func sendOfflineResponse(line: String) {
@@ -74,7 +95,9 @@ func sendOfflineResponse(line: String) {
     case "tools/list":
         result = ["tools": []]
     default:
-        // 其他方法:返回 error,但保持合法 JSON-RPC
+        // JSON-RPC 2.0 规定通知消息（无 id 字段）不需要也不允许回包
+        guard id != nil else { return }
+        // 其他请求方法:返回 error,但保持合法 JSON-RPC
         let resp: [String: Any] = [
             "jsonrpc": "2.0",
             "id": id ?? NSNull(),
@@ -86,9 +109,10 @@ func sendOfflineResponse(line: String) {
         }
         return
     }
+    guard let id else { return }
     let resp: [String: Any] = [
         "jsonrpc": "2.0",
-        "id": id ?? NSNull(),
+        "id": id,
         "result": result
     ]
     if let respData = try? JSONSerialization.data(withJSONObject: resp) {
@@ -108,8 +132,8 @@ if let fd = socketFD {
         while true {
             let data = stdin.availableData
             if data.isEmpty { exit(0) }
-            data.withUnsafeBytes { buf in
-                _ = Darwin.send(fd, buf.baseAddress, buf.count, 0)
+            if !sendAll(fd: fd, data: data) {
+                exit(0)
             }
         }
     }

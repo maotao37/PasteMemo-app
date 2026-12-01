@@ -8,48 +8,35 @@ struct QuickClipRow: View {
     var searchText: String = ""
     var compact: Bool = false
 
+    @State private var isHovered = false
+    @Environment(\.controlActiveState) private var controlActiveState
+
     var body: some View {
+        let windowActive = controlActiveState != .inactive
         HStack(spacing: 0) {
             ClipRow(item: item, isSelected: isSelected, showGroupLabel: false, searchText: searchText, compact: compact)
             Spacer(minLength: 6)
             if let index = shortcutIndex {
-                shortcutBadge(index)
+                GlassKeyCap(text: "⌘\(index)", highlighted: isSelected)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, compact ? 3 : 5)
         .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+            RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous)
+                .fill(PasteMemoVisualStyle.rowSelectionFill(isSelected: isSelected, isHovered: isHovered, isWindowActive: windowActive))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(isSelected ? Color.accentColor.opacity(0.28) : Color.clear, lineWidth: 0.75)
+                    RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous)
+                        .strokeBorder(PasteMemoVisualStyle.rowSelectionStroke(isSelected: isSelected, isWindowActive: windowActive), lineWidth: 0.75)
                 )
         )
         .padding(.horizontal, 4)
         .padding(.vertical, 1)
-    }
-
-    /// 拟物实体键帽样式的快捷键角标
-    private func shortcutBadge(_ index: Int) -> some View {
-        HStack(spacing: 1) {
-            Text("⌘")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-            Text("\(index)")
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.1)) {
+                isHovered = hovering
+            }
         }
-        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.85))
-        .padding(.horizontal, 5)
-        .padding(.vertical, 2)
-        .background(
-            RoundedRectangle(cornerRadius: 4.5)
-                .fill(Color.primary.opacity(isSelected ? 0.08 : 0.05))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4.5)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                )
-                .shadow(color: .black.opacity(0.04), radius: 1, y: 0.5)
-        )
     }
 }
 

@@ -1221,3 +1221,17 @@
 "storage.custom.title" = "Custom Range";
 "storage.custom.from" = "From";
 "storage.custom.to" = "To";
+
+"action.newSmartGroup" = "New Smart Group…";
+"detail.language.auto" = "Auto";
+"inspector.applyReplace" = "Replace Content";
+"inspector.base64.copy" = "Decoded: %@";
+"inspector.json.format" = "Format JSON";
+"inspector.json.minify" = "Minify JSON";
+"inspector.jwt.expires" = "Expires: %@";
+"inspector.jwt.header" = "Header";
+"inspector.jwt.inspect" = "Inspect JWT";
+"inspector.jwt.payload" = "Payload";
+"inspector.timestamp.copyISO" = "Copy ISO 8601";
+"inspector.url.clean" = "Clean URL";
+"inspector.url.decode" = "Decode URL";

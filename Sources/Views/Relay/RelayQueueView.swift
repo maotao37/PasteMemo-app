@@ -36,10 +36,8 @@ struct RelayQueueView: View {
             RelayHeroCard(manager: manager, drawerOpen: drawerOpen, onToggleDrawer: toggleDrawer)
             drawerContent
         }
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(.regularMaterial)
-        )
+        // 底板已由宿主窗口的模糊层与染色层统一承担，此处不再叠第二层材质
+        .background(Color.clear)
         .overlay(alignment: .top) {
             Group {
                 if let handle = manager.lastRecirculation {

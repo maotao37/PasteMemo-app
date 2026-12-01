@@ -57,6 +57,7 @@ private enum PillSelection: Equatable {
     case type(ClipContentType)
     case group(String)
     case app(String)
+    case state(ParsedSearchQuery.StateFilter)
 }
 
 private let PANEL_WIDTH: CGFloat = 750
@@ -487,7 +488,7 @@ struct QuickPanelView: View {
 
     @ViewBuilder
     private var suggestionsOverlay: some View {
-        // Floating group suggestions overlay; never while a row is being edited.
+        // 悬浮搜索过滤建议菜单，采用同心连续圆角玻璃浮层，与命令面板材质保持一致
         if isShowingSuggestions, activeEditingItem == nil {
             VStack(spacing: 0) {
                 Spacer().frame(height: 48)
@@ -495,11 +496,8 @@ struct QuickPanelView: View {
                     groupSuggestions
                         .padding(.vertical, 6)
                         .padding(.horizontal, 4)
-                        .background(.regularMaterial)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.08)))
-                        .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
-                        .frame(maxWidth: 260)
+                        .modifier(RefinedGlassSurface(shape: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)))
+                        .frame(maxWidth: 270)
                     Spacer()
                 }
                 .padding(.horizontal, 16)
@@ -691,12 +689,14 @@ struct QuickPanelView: View {
         case group(name: String, icon: String, count: Int)
         case app(name: String, count: Int)
         case type(ClipContentType)
+        case state(ParsedSearchQuery.StateFilter, label: String, icon: String, count: Int)
 
         static func == (lhs: SuggestionItem, rhs: SuggestionItem) -> Bool {
             switch (lhs, rhs) {
             case (.group(let a, _, _), .group(let b, _, _)): return a == b
             case (.app(let a, _), .app(let b, _)): return a == b
             case (.type(let a), .type(let b)): return a == b
+            case (.state(let a, _, _, _), .state(let b, _, _, _)): return a == b
             default: return false
             }
         }
@@ -718,10 +718,9 @@ struct QuickPanelView: View {
         return totalSuggestionCount > 0
     }
 
-    /// `/` 建议里是否展示分组（tabBar 当前为类型时才展示）
-    private var shouldSuggestGroups: Bool { secondaryRow == .types }
-    /// `/` 建议里是否展示类型（tabBar 当前为分组时才展示）
-    private var shouldSuggestTypes: Bool { secondaryRow == .groups }
+    /// `/` 建议同时开放分组、类型、来源应用与快捷状态筛选，不受二级页签视图限制
+    private var shouldSuggestGroups: Bool { true }
+    private var shouldSuggestTypes: Bool { true }
 
     /// Cap each `/` suggestion section so the dropdown stays short — an unbounded
     /// match list (e.g. `/c` matching dozens of apps) both overflows visually and
@@ -769,8 +768,26 @@ struct QuickPanelView: View {
         return Array(apps.prefix(limit))
     }
 
+    private var currentSuggestionStates: [(state: ParsedSearchQuery.StateFilter, label: String, icon: String, count: Int)] {
+        guard searchText.hasPrefix(Self.GROUP_SEARCH_PREFIX) else { return [] }
+        let query = String(searchText.dropFirst()).trimmingCharacters(in: .whitespaces).lowercased()
+        let candidates: [(ParsedSearchQuery.StateFilter, String, String, Int, [String])] = [
+            (.pinned, L10n.tr("filter.pinned"), "pin.fill", store.sidebarCounts.pinned, ["pin", "pinned", "is:pinned"]),
+            (.favorite, L10n.tr("filter.favorites"), "star.fill", store.sidebarCounts.favorites, ["fav", "favorite", "star", "is:favorite"]),
+            (.sms, L10n.tr("filter.sms"), "message.badge", store.sidebarCounts.sms, ["sms", "otp", "code", "is:sms"]),
+        ]
+        return candidates.compactMap { state, label, icon, count, aliases in
+            guard count > 0 else { return nil }
+            let matched = query.isEmpty
+                || label.lowercased().contains(query)
+                || aliases.contains { $0.contains(query) }
+            guard matched else { return nil }
+            return (state: state, label: label, icon: icon, count: count)
+        }
+    }
+
     private var totalSuggestionCount: Int {
-        currentSuggestionGroups.count + currentSuggestionTypes.count + currentSuggestionApps.count
+        currentSuggestionGroups.count + currentSuggestionTypes.count + currentSuggestionApps.count + currentSuggestionStates.count
     }
 
     /// Tallest the `/` suggestion dropdown is allowed to get; beyond this it scrolls.
@@ -781,7 +798,8 @@ struct QuickPanelView: View {
         let groups = currentSuggestionGroups
         let types = currentSuggestionTypes
         let apps = currentSuggestionApps
-        if !groups.isEmpty || !types.isEmpty || !apps.isEmpty {
+        let states = currentSuggestionStates
+        if !groups.isEmpty || !types.isEmpty || !apps.isEmpty || !states.isEmpty {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: true) {
                     VStack(spacing: 0) {
@@ -823,6 +841,20 @@ struct QuickPanelView: View {
                                     isSelected: (offset + idx) == groupSuggestionIndex
                                 ) {
                                     selectSuggestion(.app(name: app.name, count: app.count))
+                                }
+                                .id(offset + idx)
+                            }
+                        }
+                        if !states.isEmpty {
+                            if !groups.isEmpty || !types.isEmpty || !apps.isEmpty { Divider().padding(.vertical, 2) }
+                            suggestionSectionHeader(L10n.tr("filter.special"))
+                            let offset = groups.count + types.count + apps.count
+                            ForEach(Array(states.enumerated()), id: \.offset) { idx, entry in
+                                suggestionRow(
+                                    icon: entry.icon, name: entry.label, count: entry.count,
+                                    isSelected: (offset + idx) == groupSuggestionIndex
+                                ) {
+                                    selectSuggestion(.state(entry.state, label: entry.label, icon: entry.icon, count: entry.count))
                                 }
                                 .id(offset + idx)
                             }
@@ -869,7 +901,7 @@ struct QuickPanelView: View {
         let tint = Color.pasteMemo(hex: colorHex) ?? Color.accentColor
         return Button(action: action) {
             HStack(spacing: 8) {
-                if let appName, let nsIcon = appIcon(forBundleID: nil, name: appName) {
+                if let appName, let nsIcon = appIcon(forBundleID: store.sourceAppBundleIDs[appName], name: appName) {
                     Image(nsImage: nsIcon)
                         .resizable()
                         .frame(width: 18, height: 18)
@@ -880,22 +912,29 @@ struct QuickPanelView: View {
                         .frame(width: 18)
                 }
                 Text(name)
-                    .font(.system(size: 14))
-                    .foregroundStyle(isSelected ? .white : .primary)
+                    .font(.system(size: 13.5, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(.primary)
                 Spacer()
                 Text("\(count)")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isSelected ? .white : .secondary)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(isSelected ? tint : .secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        isSelected ? Color.white.opacity(0.2) : Color.primary.opacity(0.08),
+                        isSelected ? tint.opacity(0.16) : Color.primary.opacity(0.07),
                         in: Capsule()
                     )
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(isSelected ? tint : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+            .background(
+                RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous)
+                    .fill(isSelected ? tint.opacity(colorScheme == .dark ? 0.22 : 0.14) : Color.clear)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous)
+                            .strokeBorder(isSelected ? tint.opacity(0.32) : Color.clear, lineWidth: 0.65)
+                    )
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -911,6 +950,8 @@ struct QuickPanelView: View {
             pill = .app(name)
         case .type(let type):
             pill = .type(type)
+        case .state(let state, _, _, _):
+            pill = .state(state)
         }
         store.searchText = ""
     }
@@ -918,6 +959,7 @@ struct QuickPanelView: View {
     @ViewBuilder
     private func pillView(for pill: PillSelection) -> some View {
         let tint = pillTint(for: pill)
+        let isDark = colorScheme == .dark
         HStack(spacing: 5) {
             switch pill {
             case .type(let t):
@@ -928,12 +970,30 @@ struct QuickPanelView: View {
                 Image(systemName: icon).font(.system(size: 10, weight: .semibold))
                 Text(name).font(.system(size: 12, weight: .medium))
             case .app(let name):
-                if let nsIcon = appIcon(forBundleID: nil, name: name) {
+                if let nsIcon = appIcon(forBundleID: store.sourceAppBundleIDs[name], name: name) {
                     Image(nsImage: nsIcon).resizable().frame(width: 12, height: 12)
                 } else {
                     Image(systemName: "app.dashed").font(.system(size: 10, weight: .semibold))
                 }
                 Text(name).font(.system(size: 12, weight: .medium))
+            case .state(let state):
+                switch state {
+                case .pinned:
+                    Image(systemName: "pin.fill").font(.system(size: 10, weight: .semibold))
+                    Text(L10n.tr("filter.pinned")).font(.system(size: 12, weight: .medium))
+                case .favorite:
+                    Image(systemName: "star.fill").font(.system(size: 10, weight: .semibold))
+                    Text(L10n.tr("filter.favorites")).font(.system(size: 12, weight: .medium))
+                case .sms:
+                    Image(systemName: "message.badge").font(.system(size: 10, weight: .semibold))
+                    Text(L10n.tr("filter.sms")).font(.system(size: 12, weight: .medium))
+                case .sensitive:
+                    Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))
+                    Text(L10n.tr("filter.sensitive")).font(.system(size: 12, weight: .medium))
+                case .hasOCR:
+                    Image(systemName: "text.viewfinder").font(.system(size: 10, weight: .semibold))
+                    Text("OCR").font(.system(size: 12, weight: .medium))
+                }
             }
             Button { self.pill = nil } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
@@ -942,10 +1002,11 @@ struct QuickPanelView: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(tint, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
-        .foregroundStyle(.white)
-        .shadow(color: tint.opacity(0.28), radius: 3, y: 1)
+        .background(tint.opacity(isDark ? 0.22 : 0.14), in: Capsule())
+        .overlay(
+            Capsule().strokeBorder(tint.opacity(isDark ? 0.40 : 0.28), lineWidth: 0.65)
+        )
+        .foregroundStyle(isDark ? Color.white.opacity(0.94) : tint)
     }
 
     private func pillTint(for pill: PillSelection) -> Color {
@@ -957,6 +1018,14 @@ struct QuickPanelView: View {
             return Color.pasteMemo(hex: hex) ?? .accentColor
         case .app:
             return .accentColor
+        case .state(let state):
+            switch state {
+            case .pinned: return PasteMemoVisualStyle.pinned
+            case .favorite: return PasteMemoVisualStyle.favorite
+            case .sms: return .teal
+            case .sensitive: return PasteMemoVisualStyle.sensitive
+            case .hasOCR: return .indigo
+            }
         }
     }
 
@@ -968,6 +1037,7 @@ struct QuickPanelView: View {
     /// 显示时恢复路径用：显式传 filter，避免读刚写入但尚未提交的 @State `selectedFilter`
     private func applyFilters(primary: QuickFilter, pill: PillSelection?) {
         store.pinnedOnly = false
+        store.favoriteOnly = false
         store.aiAgentOnly = false
         store.smsOnly = false
         store.filterType = nil
@@ -991,6 +1061,14 @@ struct QuickPanelView: View {
         case .type(let t): store.filterType = t
         case .group(let name): applyGroupFilter(name)
         case .app(let name): store.sourceApp = .named(name)
+        case .state(let state):
+            switch state {
+            case .pinned: store.pinnedOnly = true
+            case .favorite: store.favoriteOnly = true
+            case .sms: store.smsOnly = true
+            case .sensitive: store.sensitiveOnly = true
+            case .hasOCR: break
+            }
         }
 
         store.applyFilters()
@@ -1080,8 +1158,12 @@ struct QuickPanelView: View {
                     // 未固定时也给和右侧计数胶囊同样的灰底：两者高度一样、只有
                     // 一个有底色时 pin 显得孤零零，读不成一组右侧工具
                     .background(
-                        isPanelPinned ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(Color.primary.opacity(0.05)),
-                        in: RoundedRectangle(cornerRadius: 5)
+                        isPanelPinned ? AnyShapeStyle(Color.accentColor.opacity(0.16)) : AnyShapeStyle(Color.primary.opacity(0.05)),
+                        in: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
+                            .strokeBorder(isPanelPinned ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.06), lineWidth: 0.5)
                     )
                     .contentShape(Rectangle())
             }
@@ -1094,10 +1176,10 @@ struct QuickPanelView: View {
                 .frame(minWidth: 28, minHeight: 24)
                 .padding(.horizontal, 7)
                 .background(
-                    RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
                         .fill(Color.primary.opacity(0.05))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 6)
+                            RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
                                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
                         )
                 )
@@ -1625,10 +1707,27 @@ struct QuickPanelView: View {
     private func syncCommandPalettePanel() {
         guard showCommandPalette,
               currentItem != nil || isMultiSelected,
-              let window = QuickPanelWindowController.shared.panelWindow,
-              CommandPalettePanel.shared.anchorRow != .zero else {
+              let window = QuickPanelWindowController.shared.panelWindow else {
             CommandPalettePanel.shared.hide()
             return
+        }
+        // 在瀑布流图片网格或行坐标尚未上报时，使用基于主面板尺寸的兜底锚点，
+        // 避免面板静默隐藏而键盘监听仍处于命令面板拦截状态导致操作锁死。
+        if CommandPalettePanel.shared.anchorRow == .zero {
+            let wf = window.frame
+            let fallbackRow = CGRect(
+                x: wf.minX + 16,
+                y: wf.maxY - 190,
+                width: min(LIST_WIDTH, wf.width - 32),
+                height: 44
+            )
+            let fallbackList = CGRect(
+                x: wf.minX + 12,
+                y: wf.minY + 56,
+                width: min(LIST_WIDTH, wf.width - 24),
+                height: max(120, wf.height - 160)
+            )
+            CommandPalettePanel.shared.updateAnchor(row: fallbackRow, list: fallbackList)
         }
         CommandPalettePanel.shared.show(
             content: paletteCard(),
@@ -1676,7 +1775,7 @@ struct QuickPanelView: View {
         // 直接复用底栏胶囊的 GlassSurface：同一个 modifier，背景色/边框/光晕不可能
         // 走样。此前手搓的那套（不透明对比层 + 渐变描边模拟高光）是为了压住独立
         // 窗口背后透上来的深色，但结果就是盖掉真高光再画一圈假的，越描越偏。
-        card.modifier(GlassSurface(shape: RoundedRectangle(cornerRadius: 16)))
+        card.modifier(GlassSurface(shape: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.panelRadius, style: .continuous)))
     }
 
     // MARK: - Footer
@@ -1715,17 +1814,11 @@ struct QuickPanelView: View {
     /// 玻璃表面。macOS 26 用官方 `.glassEffect()`，旧系统降级到 material + 描边。
     /// 刻意不再手绘「实底 + 阴影」去模拟玻璃——那套只是长得像，系统一升级就漂移，
     /// 深浅色和外观切换还全得自己维护。
-    private struct GlassSurface<S: Shape>: ViewModifier {
+    private struct GlassSurface<S: InsettableShape>: ViewModifier {
         let shape: S
 
         func body(content: Content) -> some View {
-            if #available(macOS 26.0, *) {
-                content.glassEffect(.regular, in: shape)
-            } else {
-                content
-                    .background(.regularMaterial, in: shape)
-                    .overlay(shape.stroke(.separator, lineWidth: 0.5))
-            }
+            content.modifier(RefinedGlassSurface(shape: shape))
         }
     }
 
@@ -1916,7 +2009,7 @@ struct QuickPanelView: View {
                 // 先让玻璃贴合内容，最后整体推到右边，两块玻璃右边缘才成一组。
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .modifier(GlassSurface(shape: RoundedRectangle(cornerRadius: 18)))
+                .modifier(GlassSurface(shape: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)))
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
@@ -1984,6 +2077,7 @@ struct QuickPanelView: View {
                             // 唯一可点的 footerKey：点一下等同按 ⌘K。其余 footerKey
                             // 仍是纯展示，所以 hover 高亮也只给这一个。
                             Button {
+                                guard !isTemplateFilterActive, currentItem != nil || isMultiSelected else { return }
                                 showCommandPalette.toggle()
                                 if showCommandPalette { isSearchFocused = false }
                             } label: {
@@ -2078,21 +2172,10 @@ struct QuickPanelView: View {
 
     private func footerKey(_ key: String, _ label: String) -> some View {
         HStack(spacing: 4) {
-            // 和 ⌘K 卡片里的键位标签同一套画法：独立圆角小方块 + 细描边
-            Text(key)
-                .font(.system(size: 11, weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 5)
-                .frame(minWidth: 22, minHeight: 22)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.primary.opacity(0.10), lineWidth: 0.5)
-                )
+            GlassKeyCap(text: key, fontSize: 11, minSize: CGSize(width: 22, height: 22))
             Text(label)
                 .font(.system(size: 11))
                 // 说明文字是主信息，走 primary；键位标记退到 secondary 做层级
-                // （参考 Raycast 底栏：文字近黑、键帽偏灰）。之前 .tertiary 在玻璃上几乎看不清。
                 .foregroundStyle(.primary)
                 .lineLimit(1)
         }
@@ -2115,6 +2198,10 @@ struct QuickPanelView: View {
             let hasPinned = items.contains(where: \.isPinned)
             menu.append(.item(hasPinned ? L10n.tr("action.unpin") : L10n.tr("action.pin")) {
                 ActionExecutor.applyMetadata([hasPinned ? .unpin : .pin], to: items, context: modelContext)
+            })
+            let hasFavorite = items.contains(where: \.isFavorite)
+            menu.append(.item(hasFavorite ? L10n.tr("action.unfavorite") : L10n.tr("action.favorite")) {
+                ActionExecutor.setFavorite(!hasFavorite, for: items, context: modelContext)
             })
             let hasSensitive = items.contains(where: \.isSensitive)
             menu.append(.item(hasSensitive ? L10n.tr("sensitive.unmarkSensitive") : L10n.tr("sensitive.markSensitive")) {
@@ -2147,6 +2234,10 @@ struct QuickPanelView: View {
         }
         menu.append(.item(item.isPinned ? L10n.tr("action.unpin") : L10n.tr("action.pin")) {
             ActionExecutor.applyMetadata([item.isPinned ? .unpin : .pin], to: [item], context: modelContext)
+            selectItem(itemID)
+        })
+        menu.append(.item(item.isFavorite ? L10n.tr("action.unfavorite") : L10n.tr("action.favorite")) {
+            ActionExecutor.setFavorite(!item.isFavorite, for: [item], context: modelContext)
             selectItem(itemID)
         })
         menu.append(.item(item.isSensitive ? L10n.tr("sensitive.unmarkSensitive") : L10n.tr("sensitive.markSensitive")) {
@@ -2291,6 +2382,16 @@ struct QuickPanelView: View {
                         ))
                         return nil
                     }
+                    if let item = currentItem,
+                       item.contentType == .color,
+                       let parsed = ColorConverter.parse(item.content) {
+                        let alt = parsed.alternateFormat
+                        handleCommandAction(.copyColorFormat(
+                            format: parsed.formatted(alt),
+                            label: L10n.tr("cmd.copyAs", alt.rawValue)
+                        ))
+                        return nil
+                    }
                     if let item = currentItem, item.contentType != .color {
                         handleCommandAction(.cmdEnter(
                             label: cmdEnterPaletteLabel(for: item), hasKey: true
@@ -2339,15 +2440,19 @@ struct QuickPanelView: View {
                         let groups = currentSuggestionGroups
                         let types = currentSuggestionTypes
                         let apps = currentSuggestionApps
+                        let states = currentSuggestionStates
                         if groupSuggestionIndex < groups.count {
                             let g = groups[groupSuggestionIndex]
                             selectSuggestion(.group(name: g.name, icon: g.icon, count: g.count))
                         } else if groupSuggestionIndex < groups.count + types.count {
                             let t = types[groupSuggestionIndex - groups.count]
                             selectSuggestion(.type(t))
-                        } else {
+                        } else if groupSuggestionIndex < groups.count + types.count + apps.count {
                             let a = apps[groupSuggestionIndex - groups.count - types.count]
                             selectSuggestion(.app(name: a.name, count: a.count))
+                        } else {
+                            let s = states[groupSuggestionIndex - groups.count - types.count - apps.count]
+                            selectSuggestion(.state(s.state, label: s.label, icon: s.icon, count: s.count))
                         }
                         return nil
                     }
@@ -2417,6 +2522,7 @@ struct QuickPanelView: View {
                 return event
             case 40: // Cmd+K
                 if hasCmd {
+                    guard !isTemplateFilterActive, currentItem != nil || isMultiSelected else { return nil }
                     showCommandPalette.toggle()
                     if showCommandPalette {
                         isSearchFocused = false
@@ -2707,6 +2813,10 @@ struct QuickPanelView: View {
             let items = isMultiSelected ? currentItems : (currentItem.map { [$0] } ?? [])
             let shouldPin = !items.contains(where: \.isPinned)
             ActionExecutor.applyMetadata([shouldPin ? .pin : .unpin], to: items, context: modelContext)
+        case .favorite:
+            let items = isMultiSelected ? currentItems : (currentItem.map { [$0] } ?? [])
+            let shouldFavorite = !items.contains(where: \.isFavorite)
+            ActionExecutor.setFavorite(shouldFavorite, for: items, context: modelContext)
         case .toggleSensitive:
             let items = isMultiSelected ? currentItems : (currentItem.map { [$0] } ?? [])
             let shouldMark = !items.contains(where: \.isSensitive)
@@ -3144,11 +3254,13 @@ struct QuickPanelView: View {
 
     private func deleteItems(_ itemsToDelete: [ClipItem]) {
         guard !itemsToDelete.isEmpty else { return }
-        let items = filteredItems
+        // 按界面实际分组显示顺序计算删除后的下一条焦点，避免因置顶/时间分组重排导致光标跳行
+        let items = displayOrderItems
         let idsToDelete = Set(itemsToDelete.map(\.persistentModelID))
         let firstIdx = items.firstIndex { idsToDelete.contains($0.persistentModelID) }
         DeleteUndoCoordinator.shared.scheduleUndoableDelete(items: itemsToDelete, context: modelContext)
-        let remaining = filteredItems
+        rebuildGroupedItems()
+        let remaining = displayOrderItems
         if let idx = firstIdx, !remaining.isEmpty {
             let nextIdx = min(idx, remaining.count - 1)
             let nextID = remaining[nextIdx].persistentModelID

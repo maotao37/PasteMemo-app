@@ -10,6 +10,8 @@ final class ImageCache: @unchecked Sendable {
     /// thousands of images, and scrolling through them in the shared cache would evict the
     /// list-row thumbnails and previews, which then decode again. Each one is ~10–16 KB.
     private let fileThumbnails = NSCache<NSString, NSImage>()
+    /// 系统文件扩展名图标独立缓存，避免挤占解码位图的 96MB 缓存槽位
+    private let iconCache = NSCache<NSString, NSImage>()
     private var previewTasks: [String: Task<Void, Never>] = [:]
     private var thumbnailTasks: [String: Task<Void, Never>] = [:]
     private var videoThumbnailTasks: [String: Task<Void, Never>] = [:]
@@ -27,6 +29,7 @@ final class ImageCache: @unchecked Sendable {
         cache.totalCostLimit = 96 * 1024 * 1024 // 96MB（解码位图真实预算，足够当前可见工作集，封住峰值）
         fileThumbnails.countLimit = 500
         fileThumbnails.totalCostLimit = 8 * 1024 * 1024
+        iconCache.countLimit = 256
     }
 
     /// NSCache 的 cost 必须反映「解码后位图」占用（宽×高×4 RGBA），而不是压缩字节，
@@ -270,10 +273,23 @@ final class ImageCache: @unchecked Sendable {
     }
 
     func fileIcon(forPath path: String) -> NSImage {
-        let cacheKey = "file_\(path)" as NSString
-        if let cached = cache.object(forKey: cacheKey) { return cached }
+        let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
+        let keyString: String
+        if ext.isEmpty || ext == "app" {
+            keyString = "file_path_\(path)"
+        } else {
+            // 同扩展名文件复用系统图标，减少 Launch Services 重复查询与缓存膨胀
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue {
+                keyString = "file_path_\(path)"
+            } else {
+                keyString = "file_ext_\(ext)"
+            }
+        }
+        let cacheKey = keyString as NSString
+        if let cached = iconCache.object(forKey: cacheKey) { return cached }
         let icon = NSWorkspace.shared.icon(forFile: path)
-        cache.setObject(icon, forKey: cacheKey, cost: 1024)
+        iconCache.setObject(icon, forKey: cacheKey, cost: 1024)
         return icon
     }
 

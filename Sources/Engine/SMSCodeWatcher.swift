@@ -133,9 +133,15 @@ final class SMSCodeWatcher: ObservableObject, @unchecked Sendable {
     /// Opens (or re-opens) the read-only connection; publishes FDA status.
     private func ensureConnection() -> Bool {
         if db != nil { return true }
-        guard let connection = SQLiteConnection(path: Self.chatDBPath, readOnly: true),
-              connection.queryInt("SELECT count(*) FROM sqlite_master WHERE name='message'") > 0
-        else {
+        guard let connection = SQLiteConnection(path: Self.chatDBPath, readOnly: true) else {
+            Self.registerInFullDiskAccessPane()
+            publishAccess(false)
+            return false
+        }
+        // 信息应用写入 WAL 瞬间避免因锁忙直接报错丢帧
+        connection.setBusyTimeout(milliseconds: 1000)
+        guard connection.queryInt("SELECT count(*) FROM sqlite_master WHERE name='message'") > 0 else {
+            connection.close()
             Self.registerInFullDiskAccessPane()
             publishAccess(false)
             return false

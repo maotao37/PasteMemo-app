@@ -5,6 +5,7 @@ import AppKit
 enum SidebarFilter: Equatable {
     case all
     case pinned
+    case favorite
     case sensitive
     case aiAgent
     /// 短信验证码。同 `.aiAgent`，是一条独立筛选维度而不是内容类型。
@@ -18,6 +19,7 @@ enum SidebarFilter: Equatable {
         switch self {
         case .all: return L10n.tr("filter.all")
         case .pinned: return L10n.tr("filter.pinned")
+        case .favorite: return L10n.tr("filter.favorites")
         case .sensitive: return L10n.tr("filter.sensitive")
         case .aiAgent: return L10n.tr("filter.aiAgent")
         case .sms: return L10n.tr("filter.sms")
@@ -31,6 +33,8 @@ enum SidebarFilter: Equatable {
 struct MainWindowView: View {
     @EnvironmentObject var clipboardManager: ClipboardManager
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
     @State private var saveAsTemplateDraft: SaveAsTemplateDraft?
     @State private var store = ClipItemStore()
     @State private var searchText = ""
@@ -105,6 +109,9 @@ struct MainWindowView: View {
         .onChange(of: store.items) {
             rebuildHistoryCache()
         }
+        .onChange(of: showCommandPalette) {
+            syncMainCommandPalettePanel()
+        }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("clearSelection"))) { _ in
             selectedItems.removeAll()
             selectionAnchor = nil
@@ -137,15 +144,15 @@ struct MainWindowView: View {
                     return textView.delegate is NSSearchField || textView.delegate is NSTextField
                 }()
 
-                // Check if an editable text view has focus (e.g. NativeTextView in edit mode)
+                // 仅当真正处于非搜索框的可编辑文本控件（如详情正文编辑器）时放行方向键，避免搜索框持焦时阻断列表导航
                 let isEditableTextViewActive: Bool = {
                     guard let textView = firstResponder as? NSTextView else { return false }
-                    return textView.isEditable
+                    return textView.isEditable && !isSearchFieldEditing
                 }()
 
-                // When command palette is shown, only handle Cmd+K toggle, let palette handle the rest
+                // 命令面板激活时响应 ⌘K 与 Esc 关闭，其余按键交给命令面板自身监听器
                 if showCommandPalette {
-                    if event.keyCode == 40, event.modifierFlags.contains(.command) {
+                    if event.keyCode == 53 || (event.keyCode == 40 && event.modifierFlags.contains(.command)) {
                         showCommandPalette = false
                         return nil
                     }
@@ -217,6 +224,39 @@ struct MainWindowView: View {
                     selectedItems = Set(filteredItems.map(\.persistentModelID))
                     return nil
                 }
+                // Return / ⌘Return: 复制选中条目（⌘Return 仅复制纯文本）
+                if event.keyCode == 36 || event.keyCode == 76, !selectedItems.isEmpty {
+                    let hasCmd = event.modifierFlags.contains(.command)
+                    if selectedItems.count > 1 {
+                        copySelectedToClipboard()
+                    } else if let item = store.items.first(where: { selectedItems.contains($0.persistentModelID) }) {
+                        if hasCmd {
+                            writeGeneratedTextToPasteboard(item.content)
+                        } else {
+                            copyToClipboard(item)
+                        }
+                    }
+                    return nil
+                }
+                // Cmd+E: 进入详情文本编辑模式
+                if event.keyCode == 14, event.modifierFlags.contains(.command), selectedItems.count == 1 {
+                    NotificationCenter.default.post(name: Notification.Name("pasteMemoToggleDetailEdit"), object: nil)
+                    return nil
+                }
+                // Cmd+O: 打开链接或在 Finder 中定位文件
+                if event.keyCode == 31, event.modifierFlags.contains(.command), selectedItems.count == 1,
+                   let item = store.items.first(where: { selectedItems.contains($0.persistentModelID) }) {
+                    if let link = TextEntityExtractor.openableLink(for: item)?.url,
+                       let url = URL.fromLinkString(link) {
+                        NSWorkspace.shared.open(url)
+                    } else if let path = item.revealableFinderPath {
+                        NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
+                    } else if item.contentType.isFileBased,
+                              let first = item.content.components(separatedBy: "\n").first(where: { !$0.isEmpty }) {
+                        NSWorkspace.shared.selectFile(first, inFileViewerRootedAtPath: "")
+                    }
+                    return nil
+                }
                 return event
             }
             flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
@@ -236,6 +276,7 @@ struct MainWindowView: View {
                 flagsMonitor = nil
             }
             OptionKeyMonitor.shared.isOptionPressed = false
+            CommandPalettePanel.shared.hide()
         }
         .toolbar {
             ToolbarItem(placement: .automatic) {
@@ -333,6 +374,7 @@ struct MainWindowView: View {
 
     private func syncStoreFilter() {
         store.pinnedOnly = false
+        store.favoriteOnly = false
         store.sensitiveOnly = false
         store.aiAgentOnly = false
         store.smsOnly = false
@@ -343,6 +385,7 @@ struct MainWindowView: View {
         switch selectedFilter {
         case .all: break
         case .pinned: store.pinnedOnly = true
+        case .favorite: store.favoriteOnly = true
         case .sensitive: store.sensitiveOnly = true
         case .aiAgent: store.aiAgentOnly = true
         case .sms: store.smsOnly = true
@@ -369,8 +412,15 @@ struct MainWindowView: View {
 
                 let pinCount = store.sidebarCounts.pinned
                 if pinCount > 0 {
-                    sidebarRow(L10n.tr("filter.pinned"), icon: "pin", badge: pinCount, isActive: selectedFilter == .pinned) {
+                    sidebarRow(L10n.tr("filter.pinned"), icon: "pin", badge: pinCount, iconColor: PasteMemoVisualStyle.pinned, isActive: selectedFilter == .pinned) {
                         selectedFilter = .pinned
+                    }
+                }
+
+                let favoriteCount = store.sidebarCounts.favorites
+                if favoriteCount > 0 {
+                    sidebarRow(L10n.tr("filter.favorites"), icon: "star.fill", badge: favoriteCount, iconColor: PasteMemoVisualStyle.favorite, isActive: selectedFilter == .favorite) {
+                        selectedFilter = .favorite
                     }
                 }
 
@@ -430,11 +480,30 @@ struct MainWindowView: View {
             }
 
             let regularGroups = store.sidebarCounts.byGroup.filter { !$0.isQuickAccess }
-            if !regularGroups.isEmpty {
-                Section(L10n.tr("filter.groups")) {
-                    ForEach(regularGroups, id: \.name) { group in
-                        groupSidebarEntry(group)
+            Section {
+                ForEach(regularGroups, id: \.name) { group in
+                    groupSidebarEntry(group)
+                }
+            } header: {
+                HStack(spacing: 4) {
+                    Text(L10n.tr("filter.groups"))
+                    Spacer()
+                    Menu {
+                        Button(L10n.tr("action.newGroup")) {
+                            AppMenuActions.showNewGroupAlert()
+                        }
+                        Button(L10n.tr("action.newSmartGroup")) {
+                            AppMenuActions.showNewSmartGroupAlert()
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
                     }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .pointerCursor()
                 }
             }
 
@@ -506,7 +575,8 @@ struct MainWindowView: View {
     }
 
     private func appSidebarRow(_ appName: String, badge: Int = 0, isActive: Bool, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
+        let activeText = isActive && controlActiveState == .key
+        return HStack(spacing: 8) {
             if let icon = appIcon(forBundleID: bundleIDForApp(appName), name: appName) {
                 Image(nsImage: icon)
                     .renderingMode(.original)
@@ -515,21 +585,21 @@ struct MainWindowView: View {
             } else {
                 Image(systemName: "app")
                     .font(.system(size: 13))
-                    .foregroundStyle(isActive ? Color.white : Color.secondary)
+                    .foregroundStyle(activeText ? Color.white : Color.secondary)
                     .frame(width: 16)
             }
             Text(appName)
                 .font(.system(size: 13, weight: isActive ? .medium : .regular))
-                .foregroundStyle(isActive ? Color.white : Color.primary)
+                .foregroundStyle(activeText ? Color.white : Color.primary)
             Spacer()
             if badge > 0 {
                 Text("\(badge)")
                     .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .foregroundStyle(isActive ? Color.white : Color.secondary)
+                    .foregroundStyle(activeText ? Color.white : Color.secondary)
                     .background(
-                        isActive
+                        activeText
                             ? Color.white.opacity(0.24)
                             : Color.primary.opacity(0.06),
                         in: Capsule()
@@ -541,11 +611,7 @@ struct MainWindowView: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
         .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 6.5)
-                .fill(isActive ? Color.accentColor : Color.clear)
-                .padding(.horizontal, 4)
-        )
+        .listRowBackground(SidebarRowBackground(isActive: isActive))
     }
 
     private func sidebarRow(
@@ -553,29 +619,32 @@ struct MainWindowView: View {
         icon: String,
         badge: Int = 0,
         colorHex: String? = nil,
+        iconColor: Color? = nil,
         showsPreservedBadge: Bool = false,
         showsSmartBadge: Bool = false,
         isActive: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 8) {
+        let activeText = isActive && controlActiveState == .key
+        let resolvedIconColor = iconColor ?? Color.pasteMemo(hex: colorHex) ?? Color.secondary
+        return HStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 13))
-                .foregroundStyle(isActive ? Color.white : Color.pasteMemo(hex: colorHex) ?? Color.secondary)
+                .foregroundStyle(activeText ? Color.white : resolvedIconColor)
                 .frame(width: 18)
             Text(title)
                 .font(.system(size: 13, weight: isActive ? .medium : .regular))
-                .foregroundStyle(isActive ? Color.white : Color.primary)
+                .foregroundStyle(activeText ? Color.white : Color.primary)
             if showsPreservedBadge {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(isActive ? Color.white.opacity(0.95) : Color.secondary)
+                    .foregroundStyle(activeText ? Color.white.opacity(0.95) : Color.secondary)
                     .help(L10n.tr("group.preserveItems.badge"))
             }
             if showsSmartBadge {
                 Image(systemName: "sparkles")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(isActive ? Color.white.opacity(0.95) : Color.accentColor)
+                    .foregroundStyle(activeText ? Color.white.opacity(0.95) : Color.accentColor)
                     .help(L10n.tr("group.smart.badge"))
             }
             Spacer()
@@ -584,9 +653,9 @@ struct MainWindowView: View {
                     .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .foregroundStyle(isActive ? Color.white : Color.secondary)
+                    .foregroundStyle(activeText ? Color.white : Color.secondary)
                     .background(
-                        isActive
+                        activeText
                             ? Color.white.opacity(0.24)
                             : Color.primary.opacity(0.06),
                         in: Capsule()
@@ -598,11 +667,7 @@ struct MainWindowView: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
         .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 6.5)
-                .fill(isActive ? Color.accentColor : Color.clear)
-                .padding(.horizontal, 4)
-        )
+        .listRowBackground(SidebarRowBackground(isActive: isActive))
     }
 
     // MARK: - Clip List
@@ -651,7 +716,7 @@ struct MainWindowView: View {
             selectedItemIDs: selectedItems,
             focusedItemID: navigationCursor ?? selectedItems.first,
             scrollTargetID: scrollTarget,
-            showCommandPalette: showCommandPalette,
+            showCommandPalette: false,
             allowMultipleSelection: true,
             scrollAlignment: .center,
             itemRowHeight: selectedPinboardLayout == .compact ? 36 : 48,
@@ -692,11 +757,15 @@ struct MainWindowView: View {
                 CommandPaletteContent(
                     item: item,
                     isMultiSelected: selectedItems.count > 1,
+                    selection: selectedItems.count > 1 ? selectedClipItems : [],
                     manualRules: manualRulesForPalette(item: item),
                     preservedGroupNames: SmartGroupRetention.preservedGroupNames(in: modelContext),
                     onAction: { handleMainCommandAction($0, item: item) },
                     onDismiss: { showCommandPalette = false }
                 )
+            },
+            onFocusedRowFrame: { row, list in
+                CommandPalettePanel.shared.updateAnchor(row: row, list: list)
             }
         )
         .onChange(of: scrollTarget) { _, target in
@@ -709,6 +778,61 @@ struct MainWindowView: View {
         .navigationTitle(selectedFilter.title)
         .navigationSubtitle("\(store.totalCount) \(L10n.tr("stats.clips"))")
         .navigationSplitViewColumnWidth(min: 250, ideal: 300, max: 450)
+    }
+
+    /// 统一通过独立液态玻璃浮窗展示主窗口命令面板，兼容多选及看板网格视图
+    private func syncMainCommandPalettePanel() {
+        let primaryItem = selectedItem ?? selectedClipItems.first
+        guard showCommandPalette,
+              primaryItem != nil || !selectedItems.isEmpty,
+              let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain && $0.isVisible }) else {
+            CommandPalettePanel.shared.hide()
+            return
+        }
+        if selectedPinboardLayout == .grid || CommandPalettePanel.shared.anchorRow == .zero {
+            let wf = window.frame
+            let fallbackRow = CGRect(
+                x: wf.minX + 190,
+                y: wf.midY - 22,
+                width: 300,
+                height: 44
+            )
+            let fallbackList = CGRect(
+                x: wf.minX + 184,
+                y: wf.minY + 48,
+                width: 312,
+                height: max(160, wf.height - 96)
+            )
+            CommandPalettePanel.shared.updateAnchor(row: fallbackRow, list: fallbackList)
+        }
+        CommandPalettePanel.shared.show(
+            content: mainPaletteCard(item: primaryItem),
+            width: 320,
+            maxHeight: 460,
+            parent: window,
+            onDismiss: { showCommandPalette = false }
+        )
+    }
+
+    @ViewBuilder
+    private func mainPaletteCard(item: ClipItem?) -> some View {
+        let selection = selectedItems.count > 1 ? selectedClipItems : []
+        let ruleTarget = item ?? selection.first
+        let card = CommandPaletteContent(
+            item: item,
+            isMultiSelected: selectedItems.count > 1,
+            selection: selection,
+            manualRules: ruleTarget.map { manualRulesForPalette(item: $0) } ?? [],
+            preservedGroupNames: SmartGroupRetention.preservedGroupNames(in: modelContext),
+            onAction: { handleMainCommandAction($0, item: item) },
+            onDismiss: { showCommandPalette = false },
+            embedded: true
+        )
+        .frame(width: 320)
+        .frame(maxHeight: 460)
+        .fixedSize(horizontal: false, vertical: true)
+
+        card.modifier(RefinedGlassSurface(shape: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.panelRadius, style: .continuous)))
     }
 
     private var pinboardGridView: some View {
@@ -735,6 +859,8 @@ struct MainWindowView: View {
 
     private func pinboardGridCard(_ item: ClipItem) -> some View {
         let isSelected = selectedItems.contains(item.persistentModelID)
+        let isDark = colorScheme == .dark
+        let isKeyWindow = controlActiveState == .key
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: item.contentType.icon)
@@ -743,20 +869,23 @@ struct MainWindowView: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                 Spacer()
-                if item.isPinned { Image(systemName: "pin.fill").foregroundStyle(PasteMemoVisualStyle.pinned) }
+                if item.isFavorite {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(PasteMemoVisualStyle.favorite)
+                }
+                if item.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(PasteMemoVisualStyle.pinned)
+                }
             }
-            if item.contentType == .image, let data = item.imageData, let image = NSImage(data: data) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 120)
-                    .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            if item.isSensitive {
+                SensitiveMask {
+                    pinboardCardPreview(item)
+                }
             } else {
-                Text(item.displayTitle ?? item.content)
-                    .font(.system(size: 12.5))
-                    .lineLimit(5)
-                    .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+                pinboardCardPreview(item)
             }
             Text(formatTimeAgo(item.lastUsedAt))
                 .font(.system(size: 10))
@@ -765,13 +894,40 @@ struct MainWindowView: View {
         .padding(12)
         .frame(minHeight: 150, alignment: .top)
         .background(
-            isSelected ? PasteMemoVisualStyle.selectedFill : Color(nsColor: .controlBackgroundColor),
-            in: RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+                .fill(
+                    isSelected
+                        ? PasteMemoVisualStyle.rowSelectionFill(isSelected: true, isWindowActive: isKeyWindow)
+                        : (isDark ? Color.white.opacity(0.045) : Color(nsColor: .controlBackgroundColor).opacity(0.88))
+                )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(isSelected ? PasteMemoVisualStyle.selectedStroke : PasteMemoVisualStyle.subtleStroke)
+            RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+                .strokeBorder(
+                    isSelected
+                        ? AnyShapeStyle(PasteMemoVisualStyle.rowSelectionStroke(isSelected: true, isWindowActive: isKeyWindow))
+                        : AnyShapeStyle(PasteMemoVisualStyle.specularRimGradient(isDark: isDark)),
+                    lineWidth: 0.65
+                )
         )
+    }
+
+    @ViewBuilder
+    private func pinboardCardPreview(_ item: ClipItem) -> some View {
+        if item.contentType == .image, let data = item.imageData,
+           let image = ImageCache.shared.thumbnail(for: data, key: item.itemID, size: 160) ?? NSImage(data: data) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 120)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: PasteMemoVisualStyle.thumbRadius, style: .continuous))
+        } else {
+            Text(item.displayTitle ?? item.content)
+                .font(.system(size: 12.5))
+                .lineLimit(5)
+                .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+        }
     }
 
     private func mainListRowContent(item: ClipItem, isSelected: Bool) -> some View {
@@ -782,19 +938,6 @@ struct MainWindowView: View {
             searchText: searchText,
             compact: selectedPinboardLayout == .compact
         )
-            .padding(.horizontal, 10)
-            .padding(.vertical, selectedPinboardLayout == .compact ? 0 : 3)
-            .background(
-                RoundedRectangle(cornerRadius: 7.5)
-                    .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7.5)
-                            .strokeBorder(isSelected ? Color.accentColor.opacity(0.26) : Color.clear, lineWidth: 0.75)
-                    )
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-            )
-            .padding(.trailing, 2)
     }
 
     /// 主列表行右键原生菜单（基于 AppKit NSMenu）
@@ -815,7 +958,17 @@ struct MainWindowView: View {
         menu.append(.item((multi ? hasPinned : item.isPinned) ? L10n.tr("action.unpin") : L10n.tr("action.pin")) {
             let pin = multi ? !hasPinned : !item.isPinned
             ActionExecutor.applyMetadata([pin ? .pin : .unpin], to: targetItems, context: modelContext)
-            selectedItems.removeAll()
+            if selectedFilter == .pinned && !pin {
+                selectedItems.removeAll()
+            }
+        })
+        let hasFavorite = targetItems.contains(where: \.isFavorite)
+        menu.append(.item((multi ? hasFavorite : item.isFavorite) ? L10n.tr("action.unfavorite") : L10n.tr("action.favorite")) {
+            let fav = multi ? !hasFavorite : !item.isFavorite
+            ActionExecutor.setFavorite(fav, for: targetItems, context: modelContext)
+            if selectedFilter == .favorite && !fav {
+                selectedItems.removeAll()
+            }
         })
         let hasSensitive = targetItems.contains(where: \.isSensitive)
         menu.append(.item((multi ? hasSensitive : item.isSensitive) ? L10n.tr("sensitive.unmarkSensitive") : L10n.tr("sensitive.markSensitive")) {
@@ -1027,10 +1180,7 @@ struct MainWindowView: View {
             }
         case .cmdEnter:
             // 和快捷面板一致：⌘↩ 只做纯文本，任何条目都不在这里开链接
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(item.content, forType: .string)
-            ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
+            writeGeneratedTextToPasteboard(item.content)
         case .copy:
             if selectedItems.count > 1 {
                 copySelectedToClipboard()
@@ -1045,19 +1195,13 @@ struct MainWindowView: View {
             // The main window has no target app to paste into — copy the OCR text
             // to the clipboard instead (mirrors how `.paste` behaves here).
             if let ocr = item.ocrText, !ocr.isEmpty {
-                let pasteboard = NSPasteboard.general
-                pasteboard.clearContents()
-                pasteboard.setString(ocr, forType: .string)
-                ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
+                writeGeneratedTextToPasteboard(ocr)
             } else {
                 // Auto-OCR may be off / not run yet: recognize on demand, then copy.
                 let id = item.itemID
                 Task {
                     if let text = await OCRTaskCoordinator.shared.recognizeOnDemandWithProgress(itemID: id), !text.isEmpty {
-                        let pasteboard = NSPasteboard.general
-                        pasteboard.clearContents()
-                        pasteboard.setString(text, forType: .string)
-                        ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
+                        writeGeneratedTextToPasteboard(text)
                     } else {
                         ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("detail.ocr.empty"), icon: .info))
                     }
@@ -1069,10 +1213,7 @@ struct MainWindowView: View {
             }
         case .pasteEntityCode(let code):
             // 主窗口里没有粘贴目标，和 copyColorFormat 一样落到剪贴板。
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(code, forType: .string)
-            ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
+            writeGeneratedTextToPasteboard(code)
         case .openInPreview:
             QuickLookHelper.shared.present(item: item)
         case .addToRelay:
@@ -1085,6 +1226,10 @@ struct MainWindowView: View {
             let items = selectedItems.count > 1 ? selectedClipItems : [item]
             let shouldPin = !items.contains(where: \.isPinned)
             ActionExecutor.applyMetadata([shouldPin ? .pin : .unpin], to: items, context: modelContext)
+        case .favorite:
+            let items = selectedItems.count > 1 ? selectedClipItems : [item]
+            let shouldFavorite = !items.contains(where: \.isFavorite)
+            ActionExecutor.setFavorite(shouldFavorite, for: items, context: modelContext)
         case .toggleSensitive:
             let items = selectedItems.count > 1 ? selectedClipItems : [item]
             let shouldMark = !items.contains(where: \.isSensitive)
@@ -1135,14 +1280,20 @@ struct MainWindowView: View {
         return preserved.contains(group)
     }
 
+    private func writeGeneratedTextToPasteboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        pasteboard.markAsPasteMemoWrite()
+        clipboardManager.lastChangeCount = pasteboard.changeCount
+        ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
+    }
+
     private func copySelectedToClipboard() {
         let items = selectedClipItems.sorted { $0.createdAt < $1.createdAt }
         guard !items.isEmpty else { return }
         let merged = items.map(\.content).joined(separator: "\n")
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(merged, forType: .string)
-        ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
+        writeGeneratedTextToPasteboard(merged)
     }
 
     private func copyToClipboard(_ item: ClipItem) {
@@ -1262,7 +1413,7 @@ struct MainWindowView: View {
                     predicate: #Predicate { !$0.isPinned && $0.sourceApp == appName }
                 )
             }
-        case .all, .pinned, .sensitive, .aiAgent, .sms:
+        case .all, .pinned, .favorite, .sensitive, .aiAgent, .sms:
             return
         }
 
@@ -1596,7 +1747,43 @@ struct MainWindowView: View {
     }
 }
 
-// MARK: - List Row
+// MARK: - List Row & Sidebar Background
+
+private struct SidebarRowBackground: View {
+    let isActive: Bool
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
+
+    var body: some View {
+        let isKeyWindow = controlActiveState == .key
+        let shape = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+        shape
+            .fill(fillColor(isKeyWindow: isKeyWindow))
+            .overlay(
+                shape.strokeBorder(borderColor(isKeyWindow: isKeyWindow), lineWidth: 0.5)
+            )
+            .padding(.horizontal, 4)
+            .onHover { isHovered = $0 }
+    }
+
+    private func fillColor(isKeyWindow: Bool) -> Color {
+        if isActive {
+            return isKeyWindow ? Color.accentColor : Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.12)
+        }
+        if isHovered {
+            return Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.045)
+        }
+        return .clear
+    }
+
+    private func borderColor(isKeyWindow: Bool) -> Color {
+        if isActive && isKeyWindow {
+            return Color.white.opacity(colorScheme == .dark ? 0.14 : 0.18)
+        }
+        return .clear
+    }
+}
 
 struct ClipItemListRow: View {
     let item: ClipItem
@@ -1605,7 +1792,13 @@ struct ClipItemListRow: View {
     var searchText: String = ""
     var compact: Bool = false
 
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.controlActiveState) private var controlActiveState
+
     var body: some View {
+        let isDark = colorScheme == .dark
+        let isKeyWindow = controlActiveState == .key
         ClipRow(
             item: item,
             isSelected: isSelected,
@@ -1613,8 +1806,38 @@ struct ClipItemListRow: View {
             searchText: searchText,
             compact: compact
         )
-            .padding(.vertical, 2)
-            .transaction { $0.animation = nil }
+        .padding(.vertical, 2)
+        .padding(.horizontal, 10)
+        .padding(.vertical, compact ? 0 : 3)
+        .background(
+            RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous)
+                .fill(
+                    PasteMemoVisualStyle.rowSelectionFill(
+                        isSelected: isSelected,
+                        isHovered: isHovered,
+                        isWindowActive: isKeyWindow
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous)
+                        .strokeBorder(
+                            PasteMemoVisualStyle.rowSelectionStroke(
+                                isSelected: isSelected,
+                                isWindowActive: isKeyWindow
+                            ),
+                            lineWidth: 0.75
+                        )
+                )
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+        )
+        .padding(.trailing, 2)
+        .onHover { hovered in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovered
+            }
+        }
+        .transaction { $0.animation = nil }
     }
 }
 

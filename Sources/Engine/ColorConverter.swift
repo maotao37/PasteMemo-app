@@ -71,8 +71,12 @@ enum ColorConverter {
     private static func parseHex(_ t: String) -> ParsedColor? {
         guard t.hasPrefix("#") else { return nil }
         let hex = String(t.dropFirst())
+        guard !hex.isEmpty else { return nil }
         var rgb: UInt64 = 0
-        Scanner(string: hex).scanHexInt64(&rgb)
+        // 严格校验整个字符串均为合法十六进制字符，避免非法字符如 "#ZZZZZZ" 被误解析成纯黑
+        let scanner = Scanner(string: hex)
+        scanner.charactersToBeSkipped = nil
+        guard scanner.scanHexInt64(&rgb), scanner.isAtEnd else { return nil }
 
         switch hex.count {
         case 3:
@@ -100,10 +104,14 @@ enum ColorConverter {
         let nums = t.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
             .compactMap { Double($0) }
         guard nums.count >= 3 else { return nil }
+        let r = min(max(nums[0], 0), 255)
+        let g = min(max(nums[1], 0), 255)
+        let b = min(max(nums[2], 0), 255)
         let hasAlpha = t.hasPrefix("rgba") && nums.count >= 4
+        let a = hasAlpha ? min(max(nums[3], 0), 1) : 1
         return ParsedColor(
-            r: nums[0], g: nums[1], b: nums[2],
-            a: hasAlpha ? nums[3] : 1,
+            r: r, g: g, b: b,
+            a: a,
             originalFormat: hasAlpha ? .rgba : .rgb
         )
     }
@@ -113,11 +121,15 @@ enum ColorConverter {
         let nums = t.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
             .compactMap { Double($0) }
         guard nums.count >= 3 else { return nil }
-        let (r, g, b) = hslToRGB(h: nums[0], s: nums[1], l: nums[2])
+        let h = ((nums[0].truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360)
+        let s = min(max(nums[1], 0), 100)
+        let l = min(max(nums[2], 0), 100)
+        let (r, g, b) = hslToRGB(h: h, s: s, l: l)
         let hasAlpha = t.hasPrefix("hsla") && nums.count >= 4
+        let a = hasAlpha ? min(max(nums[3], 0), 1) : 1
         return ParsedColor(
             r: r * 255, g: g * 255, b: b * 255,
-            a: hasAlpha ? nums[3] : 1,
+            a: a,
             originalFormat: .hsl
         )
     }

@@ -9,17 +9,39 @@ private let MAX_HEIGHT: CGFloat = 500
 private let HANDLE_WIDTH: CGFloat = 8
 private let WIDTH_PREF_KEY = "relayPanelWidth"
 
+private struct RelayContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+
+/// 接力浮窗染色层，随深浅色外观实时调整底板透光度
+private final class RelayPanelTintView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let base = NSColor.windowBackgroundColor
+            let tuned = base.blended(withFraction: isDark ? 0.36 : 0.04, of: .black) ?? base
+            layer?.backgroundColor = tuned.withAlphaComponent(isDark ? 0.62 : 0.72).cgColor
+        }
+    }
+}
+
 @MainActor
 final class RelayFloatingWindowController {
 
     static let MAX_VISIBLE_ROWS = 12
 
     private var window: NSPanel?
+    private var shadowPanel: NSPanel?
     private var closeDelegate: WindowCloseDelegate?
     private var hostingController: NSHostingController<AnyView>?
     private let relayManager: RelayManager
-    private var sizeObservation: NSKeyValueObservation?
     private var resizeObserver: Any?
+    private var moveObserver: Any?
 
     init(relayManager: RelayManager) {
         self.relayManager = relayManager
@@ -33,16 +55,8 @@ final class RelayFloatingWindowController {
             ? min(max(storedWidth, MIN_WIDTH), MAX_WIDTH)
             : DEFAULT_WIDTH
 
-        // Wrap content so width tracks @AppStorage("relayPanelWidth") set by the resize handle.
-        let content = RelayPanelWidthWrapper(manager: relayManager)
-        let hosting = NSHostingController(
-            rootView: AnyView(content.ignoresSafeArea().modelContainer(PasteMemoApp.sharedModelContainer))
-        )
-        hosting.sizingOptions = .preferredContentSize
-        hostingController = hosting
-
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: initialWidth, height: 200),
+            contentRect: NSRect(x: 0, y: 0, width: initialWidth, height: 220),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
@@ -55,20 +69,38 @@ final class RelayFloatingWindowController {
         panel.isMovableByWindowBackground = false
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        // 使用独立散射投影子窗口，避免浅色外观出现生硬黑边
+        panel.hasShadow = false
         panel.acceptsMouseMovedEvents = true
 
-        let container = HoverTrackingContainerView(frame: NSRect(x: 0, y: 0, width: initialWidth, height: 200))
+        // 仅通过单向高度 PreferenceKey 驱动窗口适配，避免 .preferredContentSize 引发约束重入
+        let content = RelayPanelWidthWrapper(manager: relayManager) { [weak self] measuredHeight in
+            self?.resizeToFit(NSSize(width: initialWidth, height: measuredHeight))
+        }
+        let hosting = NSHostingController(
+            rootView: AnyView(content.ignoresSafeArea().modelContainer(PasteMemoApp.sharedModelContainer))
+        )
+        hosting.sizingOptions = []
+        hostingController = hosting
+
+        let container = HoverTrackingContainerView(frame: NSRect(x: 0, y: 0, width: initialWidth, height: 220))
         container.wantsLayer = true
-        container.layer?.cornerRadius = 12
+        container.layer?.cornerRadius = PasteMemoVisualStyle.panelRadius
+        container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
+        container.layer?.borderWidth = 1
 
         let visualEffect = NSVisualEffectView(frame: container.bounds)
-        visualEffect.material = .windowBackground
+        visualEffect.material = .hudWindow
         visualEffect.blendingMode = .behindWindow
         visualEffect.state = .active
         visualEffect.autoresizingMask = [.width, .height]
         container.addSubview(visualEffect)
+
+        let tintView = RelayPanelTintView(frame: container.bounds)
+        tintView.wantsLayer = true
+        tintView.autoresizingMask = [.width, .height]
+        container.addSubview(tintView)
 
         let hostingView = hosting.view
         hostingView.translatesAutoresizingMaskIntoConstraints = false
@@ -84,8 +116,8 @@ final class RelayFloatingWindowController {
         // .onHover tracking area 重叠互抢事件（之前左侧 handle 永久亮 + 光标不切换的根因）。
         // SwiftUI 内容继续 edge-to-edge 显示，靠 container 在 mouseDown 拦截边缘点击实现 resize。
         container.handleWidth = HANDLE_WIDTH
-        container.onResize = { [weak panel] newWidth, edge in
-            guard let panel else { return }
+        container.onResize = { [weak self, weak panel] newWidth, edge in
+            guard let self, let panel else { return }
             var frame = panel.frame
             switch edge {
             case .left:
@@ -96,6 +128,7 @@ final class RelayFloatingWindowController {
                 frame.size.width = newWidth
             }
             panel.setFrame(frame, display: true, animate: false)
+            self.syncShadow(to: panel)
             UserDefaults.standard.set(Double(newWidth), forKey: WIDTH_PREF_KEY)
         }
         container.minWidth = MIN_WIDTH
@@ -110,16 +143,26 @@ final class RelayFloatingWindowController {
         panel.delegate = delegate
         closeDelegate = delegate
 
-        // Observe preferredContentSize changes from SwiftUI
-        sizeObservation = hosting.observe(\.preferredContentSize, options: [.new, .initial]) { [weak self] controller, _ in
-            Task { @MainActor in
-                self?.resizeToFit(controller.preferredContentSize)
+        let shadow = DiffuseShadow.makePanel(level: panel.level)
+        panel.addChildWindow(shadow, ordered: .below)
+        self.shadowPanel = shadow
+
+        positionTopRight(panel, height: 220)
+        syncShadow(to: panel)
+        panel.orderFrontRegardless()
+        shadow.order(.below, relativeTo: panel.windowNumber)
+        self.window = panel
+
+        moveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let win = self.window else { return }
+                self.syncShadowFrameOnly(to: win)
             }
         }
-
-        positionTopRight(panel, height: 200)
-        panel.orderFrontRegardless()
-        self.window = panel
 
         resizeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResizeNotification,
@@ -130,23 +173,46 @@ final class RelayFloatingWindowController {
                 guard let self, let win = self.window else { return }
                 let w = min(max(win.frame.size.width, MIN_WIDTH), MAX_WIDTH)
                 UserDefaults.standard.set(Double(w), forKey: WIDTH_PREF_KEY)
-                // 不贴右上：会话内保持用户拖到的位置；resizeToFit 已经做 top-anchored grow，
-                // 内容增减时窗口的顶部相对位置不变，跟着内容向下生长 / 收缩即可。
+                self.syncShadow(to: win)
             }
         }
     }
 
     func dismiss() {
-        sizeObservation?.invalidate()
-        sizeObservation = nil
+        if let obs = moveObserver {
+            NotificationCenter.default.removeObserver(obs)
+            moveObserver = nil
+        }
         if let obs = resizeObserver {
             NotificationCenter.default.removeObserver(obs)
             resizeObserver = nil
+        }
+        if let shadowPanel {
+            window?.removeChildWindow(shadowPanel)
+            shadowPanel.close()
+            self.shadowPanel = nil
         }
         window?.close()
         window = nil
         closeDelegate = nil
         hostingController = nil
+    }
+
+    private func syncShadow(to panel: NSPanel) {
+        guard let shadowPanel else { return }
+        let shadowFrame = panel.frame.insetBy(dx: -DiffuseShadow.pad, dy: -DiffuseShadow.pad)
+        shadowPanel.setFrame(shadowFrame, display: false)
+        shadowPanel.contentView = DiffuseShadow.makeView(
+            size: shadowFrame.size,
+            cornerRadius: PasteMemoVisualStyle.panelRadius,
+            contactLineInDark: true
+        )
+    }
+
+    private func syncShadowFrameOnly(to panel: NSPanel) {
+        guard let shadowPanel else { return }
+        let shadowFrame = panel.frame.insetBy(dx: -DiffuseShadow.pad, dy: -DiffuseShadow.pad)
+        shadowPanel.setFrame(shadowFrame, display: false)
     }
 
     private func pinTopRight(_ panel: NSWindow) {
@@ -208,16 +274,47 @@ private final class HoverTrackingContainerView: NSView {
 
     private var trackingArea: NSTrackingArea?
     private var isWindowHovered = false { didSet { updateIndicators() } }
+    private var didPushResizeCursor = false
     private var hoveredEdge: Edge? {
         didSet {
             updateIndicators()
-            // SwiftUI 的 NSHostingView 会在 mouseMoved 中重置光标为箭头，普通 NSCursor.set 抢不过它。
-            // push/pop 把 resize 光标压到全局栈顶，离开边缘再 pop 还原。
-            if hoveredEdge != nil, oldValue == nil {
-                NSCursor.resizeLeftRight.push()
-            } else if hoveredEdge == nil, oldValue != nil {
-                NSCursor.pop()
-            }
+            setResizeCursorActive(hoveredEdge != nil)
+        }
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let border: NSColor = isDark
+                ? .white.withAlphaComponent(0.14)
+                : .black.withAlphaComponent(0.12)
+            layer?.borderColor = border.cgColor
+        }
+    }
+
+    /// 统一维护边缘拉伸光标的压栈与出栈，防止窗口关闭时漏弹出导致全局光标卡死
+    private func setResizeCursorActive(_ active: Bool) {
+        if active && !didPushResizeCursor {
+            NSCursor.resizeLeftRight.push()
+            didPushResizeCursor = true
+        } else if !active && didPushResizeCursor {
+            NSCursor.pop()
+            didPushResizeCursor = false
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            setResizeCursorActive(false)
+        }
+    }
+
+    deinit {
+        if didPushResizeCursor {
+            NSCursor.pop()
         }
     }
     private var dragEdge: Edge?
@@ -356,11 +453,18 @@ private final class HoverTrackingContainerView: NSView {
 
 private struct RelayPanelWidthWrapper: View {
     let manager: RelayManager
+    let onHeightChange: (CGFloat) -> Void
     @AppStorage("relayPanelWidth") private var panelWidth: Double = 320
 
     var body: some View {
         let w = min(max(panelWidth, 320), 800)
         RelayQueueView(manager: manager)
             .frame(width: w)
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: RelayContentHeightKey.self, value: geo.size.height)
+                }
+            )
+            .onPreferenceChange(RelayContentHeightKey.self, perform: onHeightChange)
     }
 }

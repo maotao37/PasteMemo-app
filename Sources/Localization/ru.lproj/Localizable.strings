@@ -1248,3 +1248,17 @@
 "storage.custom.title" = "Свой период";
 "storage.custom.from" = "С";
 "storage.custom.to" = "По";
+
+"action.newSmartGroup" = "Новая смарт-группа…";
+"detail.language.auto" = "Авто";
+"inspector.applyReplace" = "Заменить содержимое";
+"inspector.base64.copy" = "Декод: %@";
+"inspector.json.format" = "Форматировать JSON";
+"inspector.json.minify" = "Сжать JSON";
+"inspector.jwt.expires" = "Истекает: %@";
+"inspector.jwt.header" = "Заголовок";
+"inspector.jwt.inspect" = "Проверить JWT";
+"inspector.jwt.payload" = "Полезная нагрузка";
+"inspector.timestamp.copyISO" = "Копировать ISO 8601";
+"inspector.url.clean" = "Очистить URL";
+"inspector.url.decode" = "Декодировать URL";

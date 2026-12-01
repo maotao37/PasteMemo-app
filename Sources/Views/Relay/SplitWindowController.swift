@@ -6,6 +6,41 @@ private class KeyablePanel: NSPanel {
     override var canBecomeMain: Bool { true }
 }
 
+private struct SplitContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+
+/// 拆分面板玻璃染色层，跟随深浅色外观动态调整通透度
+private final class SplitPanelTintView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let base = NSColor.windowBackgroundColor
+            let tuned = base.blended(withFraction: isDark ? 0.36 : 0.04, of: .black) ?? base
+            layer?.backgroundColor = tuned.withAlphaComponent(isDark ? 0.62 : 0.72).cgColor
+        }
+    }
+}
+
+/// 拆分面板外框容器，提供 16pt 连续曲率圆角与自适应发丝描边
+private final class SplitPanelHostView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let border: NSColor = isDark
+                ? .white.withAlphaComponent(0.14)
+                : .black.withAlphaComponent(0.12)
+            layer?.borderColor = border.cgColor
+        }
+    }
+}
+
 /// Singleton controller for the split-to-queue window.
 /// All entry points (main window, quick panel, relay panel) call this.
 @MainActor
@@ -14,48 +49,17 @@ final class SplitWindowController {
     static let shared = SplitWindowController()
 
     private var window: NSPanel?
+    private var shadowPanel: NSPanel?
     private var hostingController: NSHostingController<AnyView>?
+    private var keyMonitor: Any?
 
     private init() {}
 
     func show(text: String, onSplit: @escaping (RelayDelimiter) -> Void) {
         dismiss()
 
-        let content = SplitContentView(text: text, onSplit: { [weak self] delimiter in
-            onSplit(delimiter)
-            self?.dismiss()
-        }, onCancel: { [weak self] in
-            self?.dismiss()
-        })
-
-        let hosting = NSHostingController(rootView: AnyView(content))
-        hosting.sizingOptions = .preferredContentSize
-        hostingController = hosting
-
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 300))
-        container.wantsLayer = true
-        container.layer?.cornerRadius = 12
-        container.layer?.masksToBounds = true
-
-        let visualEffect = NSVisualEffectView(frame: container.bounds)
-        visualEffect.material = .windowBackground
-        visualEffect.blendingMode = .behindWindow
-        visualEffect.state = .active
-        visualEffect.autoresizingMask = [.width, .height]
-        container.addSubview(visualEffect)
-
-        let hostingView = hosting.view
-        hostingView.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(hostingView)
-        NSLayoutConstraint.activate([
-            hostingView.topAnchor.constraint(equalTo: container.topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            hostingView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-        ])
-
         let panel = KeyablePanel(
-            contentRect: NSRect(x: 0, y: 0, width: 380, height: 300),
+            contentRect: NSRect(x: 0, y: 0, width: 380, height: 320),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -68,32 +72,105 @@ final class SplitWindowController {
         panel.isMovableByWindowBackground = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.contentView = container
+        // 使用 DiffuseShadow 承担散射阴影，避免浅色外观出现系统黑边线
+        panel.hasShadow = false
 
-        // Observe size changes
-        let observation = hosting.observe(\.preferredContentSize, options: [.new, .initial]) { [weak panel] controller, _ in
-            Task { @MainActor in
-                guard let panel else { return }
-                let size = controller.preferredContentSize
-                guard size.height > 0 else { return }
+        let content = SplitContentView(
+            text: text,
+            onSplit: { [weak self] delimiter in
+                onSplit(delimiter)
+                self?.dismiss()
+            },
+            onCancel: { [weak self] in
+                self?.dismiss()
+            },
+            onHeightChange: { [weak self, weak panel] measuredHeight in
+                guard let self, let panel, measuredHeight > 0 else { return }
+                let newHeight = min(max(ceil(measuredHeight), 220), 500)
                 var frame = panel.frame
-                let newHeight = min(size.height, 500)
+                guard abs(frame.height - newHeight) > 1 else { return }
                 frame.origin.y -= (newHeight - frame.height)
                 frame.size.height = newHeight
-                frame.size.width = 340
+                frame.size.width = 380
                 panel.setFrame(frame, display: true)
+                self.syncShadow(to: panel)
             }
-        }
-        // Store observation to keep it alive
-        objc_setAssociatedObject(panel, "sizeObservation", observation, .OBJC_ASSOCIATION_RETAIN)
+        )
+
+        // 不使用 .preferredContentSize，避免 macOS 26/27 约束传递重入崩溃
+        let hosting = NSHostingController(rootView: AnyView(content))
+        hosting.sizingOptions = []
+        hostingController = hosting
+
+        let container = SplitPanelHostView(frame: NSRect(x: 0, y: 0, width: 380, height: 320))
+        container.wantsLayer = true
+        container.layer?.cornerRadius = PasteMemoVisualStyle.panelRadius
+        container.layer?.cornerCurve = .continuous
+        container.layer?.masksToBounds = true
+        container.layer?.borderWidth = 1
+
+        let visualEffect = NSVisualEffectView(frame: container.bounds)
+        visualEffect.material = .hudWindow
+        visualEffect.blendingMode = .behindWindow
+        visualEffect.state = .active
+        visualEffect.autoresizingMask = [.width, .height]
+        container.addSubview(visualEffect)
+
+        let tintView = SplitPanelTintView(frame: container.bounds)
+        tintView.wantsLayer = true
+        tintView.autoresizingMask = [.width, .height]
+        container.addSubview(tintView)
+
+        let hostingView = hosting.view
+        hostingView.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(hostingView)
+        NSLayoutConstraint.activate([
+            hostingView.topAnchor.constraint(equalTo: container.topAnchor),
+            hostingView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            hostingView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            hostingView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+        ])
+
+        panel.contentView = container
+
+        let shadow = DiffuseShadow.makePanel(level: panel.level)
+        panel.addChildWindow(shadow, ordered: .below)
+        self.shadowPanel = shadow
 
         panel.center()
+        syncShadow(to: panel)
         panel.makeKeyAndOrderFront(nil)
+        shadow.order(.below, relativeTo: panel.windowNumber)
         self.window = panel
+
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.window === panel, Int(event.keyCode) == 53 else { return event }
+            self?.dismiss()
+            return nil
+        }
+    }
+
+    private func syncShadow(to panel: NSPanel) {
+        guard let shadowPanel else { return }
+        let shadowFrame = panel.frame.insetBy(dx: -DiffuseShadow.pad, dy: -DiffuseShadow.pad)
+        shadowPanel.setFrame(shadowFrame, display: false)
+        shadowPanel.contentView = DiffuseShadow.makeView(
+            size: shadowFrame.size,
+            cornerRadius: PasteMemoVisualStyle.panelRadius,
+            contactLineInDark: true
+        )
     }
 
     func dismiss() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+        if let shadowPanel {
+            window?.removeChildWindow(shadowPanel)
+            shadowPanel.close()
+            self.shadowPanel = nil
+        }
         window?.close()
         window = nil
         hostingController = nil
@@ -106,6 +183,7 @@ private struct SplitContentView: View {
     let text: String
     let onSplit: (RelayDelimiter) -> Void
     let onCancel: () -> Void
+    let onHeightChange: (CGFloat) -> Void
     @State private var customDelimiter = ""
     @State private var selectedDelimiter: RelayDelimiter = .newline
 
@@ -152,7 +230,14 @@ private struct SplitContentView: View {
             }
             .frame(maxHeight: 200)
             .fixedSize(horizontal: false, vertical: true)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            .background(
+                RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+                    .fill(Color.primary.opacity(0.055))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            )
 
             // Delimiter picker
             HStack {
@@ -195,6 +280,12 @@ private struct SplitContentView: View {
         }
         .padding(20)
         .frame(width: 380)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: SplitContentHeightKey.self, value: geo.size.height)
+            }
+        )
+        .onPreferenceChange(SplitContentHeightKey.self, perform: onHeightChange)
         .background(Color.clear)
     }
 }

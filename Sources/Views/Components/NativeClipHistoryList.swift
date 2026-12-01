@@ -2,6 +2,10 @@ import SwiftUI
 import AppKit
 import SwiftData
 
+/// 单元格复用标识符（置于泛型 Coordinator 之外，避免 Swift 泛型类型静态存储属性编译限制）
+private let nativeClipHeaderReuseIdentifier = NSUserInterfaceItemIdentifier("NativeClipHistoryHeaderCell")
+private let nativeClipItemReuseIdentifier = NSUserInterfaceItemIdentifier("NativeClipHistoryItemCell")
+
 enum NativeClipHistoryScrollAlignment {
     case nearest
     case center
@@ -132,6 +136,9 @@ struct NativeClipHistoryList<RowContent: View, HeaderContent: View, PaletteConte
         tableView.usesAutomaticRowHeights = false
         tableView.delegate = context.coordinator
         tableView.dataSource = context.coordinator
+        tableView.menuForRow = { [weak coordinator = context.coordinator] row in
+            coordinator?.nativeContextMenu(for: row)
+        }
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("NativeClipHistoryColumn"))
         column.resizingMask = .autoresizingMask
@@ -256,6 +263,7 @@ struct NativeClipHistoryList<RowContent: View, HeaderContent: View, PaletteConte
             tableView?.dataSource = nil
             tableView?.onBoundsChanged = nil
             tableView?.onDidMoveToWindow = nil
+            tableView?.menuForRow = nil
             if let quickPanelShowObserver {
                 NotificationCenter.default.removeObserver(quickPanelShowObserver)
                 self.quickPanelShowObserver = nil
@@ -287,11 +295,41 @@ struct NativeClipHistoryList<RowContent: View, HeaderContent: View, PaletteConte
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard row < parent.rows.count else { return nil }
 
+            let reuseID: NSUserInterfaceItemIdentifier
+            switch parent.rows[row] {
+            case .header:
+                reuseID = nativeClipHeaderReuseIdentifier
+            case .item:
+                reuseID = nativeClipItemReuseIdentifier
+            }
+
+            let rootView = makeRowView(for: row)
+            // 优先复用已有单元格与宿主视图，避免快速滚动时频繁创建和销毁 NSHostingView
+            if let reused = tableView.makeView(withIdentifier: reuseID, owner: nil) as? NativeClipHistoryRowContainerView,
+               let hostingView = reused.hostedView {
+                hostingView.rootView = rootView
+                return reused
+            }
+
             let container = NativeClipHistoryRowContainerView()
-            let hostingView = NSHostingView(rootView: makeRowView(for: row))
+            container.identifier = reuseID
+            let hostingView = NSHostingView(rootView: rootView)
             hostingView.translatesAutoresizingMaskIntoConstraints = false
             container.host(hostingView)
             return container
+        }
+
+        /// 原生 tableView.menu(for:) 回调：同步右键选中行并构建标准 NSMenu，
+        /// 消除每行挂载独立事件监听器带来的全局点击开销。
+        func nativeContextMenu(for row: Int) -> NSMenu? {
+            guard row >= 0, row < parent.rows.count,
+                  case .item(let id) = parent.rows[row],
+                  let item = parent.itemsByID[id],
+                  !item.isDeleted
+            else { return nil }
+            parent.onItemRightClick(id)
+            let menu = NativeMenuBuilder.build(parent.contextMenu(item))
+            return menu.items.isEmpty ? nil : menu
         }
 
         enum StructureChange {
@@ -475,29 +513,8 @@ struct NativeClipHistoryList<RowContent: View, HeaderContent: View, PaletteConte
                 return AnyView(
                     self.parent.rowContent(item, self.parent.selectedItemIDs.contains(id))
                         .contentShape(Rectangle())
-                        .popover(
-                            isPresented: Binding(
-                                get: { [self] in
-                                    self.parent.showCommandPalette &&
-                                    self.parent.selectedItemIDs.contains(id) &&
-                                    self.parent.focusedItemID == id
-                                },
-                                set: { [self] in
-                                    if !$0 { self.parent.onCommandPaletteDismiss() }
-                                }
-                            ),
-                            arrowEdge: .trailing
-                        ) {
-                            self.parent.commandPaletteContent(item)
-                        }
-                        .nativeContextMenuMonitor { [self] in
-                            self.parent.contextMenu(item)
-                        }
                         .onTapGesture { [self] in
                             self.parent.onItemTap(id)
-                        }
-                        .onRightClick { [self] in
-                            self.parent.onItemRightClick(id)
                         }
                 )
             }
@@ -556,7 +573,16 @@ private final class NativeClipHistoryTableView: NSTableView {
     /// 在 window 还是 nil 的时候，任何依赖窗口/屏幕坐标的上报都拿不到值，之后又
     /// 未必还有 update 来补——所以这里补一次。
     var onDidMoveToWindow: (@MainActor () -> Void)?
+    /// 原生右键菜单查询回调，按行索引返回菜单
+    var menuForRow: (@MainActor (Int) -> NSMenu?)?
     private var observingClipView = false
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let point = convert(event.locationInWindow, from: nil)
+        let clickedRow = row(at: point)
+        guard clickedRow >= 0 else { return nil }
+        return MainActor.assumeIsolated { menuForRow?(clickedRow) }
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

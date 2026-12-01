@@ -565,4 +565,12 @@ enum ActionExecutor {
         }
         ClipItemStore.saveAndNotify(context)
     }
+
+    /// 批量设置收藏状态并通知列表刷新（与置顶/敏感操作保持同一保存通知路径）
+    static func setFavorite(_ favorite: Bool, for items: [ClipItem], context: ModelContext) {
+        for item in items {
+            item.isFavorite = favorite
+        }
+        ClipItemStore.saveAndNotify(context)
+    }
 }

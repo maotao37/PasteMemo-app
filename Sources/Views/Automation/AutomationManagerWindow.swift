@@ -205,8 +205,9 @@ struct AutomationManagerView: View {
     private func duplicateRule(_ rule: AutomationRule) {
         guard session.confirmLeaving() else { return }
         let nextOrder = (rules.map(\.sortOrder).max() ?? 0) + 1
+        let baseName = rule.isBuiltIn ? L10n.tr(rule.name) : rule.name
         let copy = AutomationRule(
-            name: rule.isBuiltIn ? L10n.tr(rule.name) + " - Copy" : rule.name + " - Copy",
+            name: "\(baseName) (\(L10n.tr("template.duplicate.suffix")))",
             enabled: false,
             isBuiltIn: false,
             sortOrder: nextOrder,

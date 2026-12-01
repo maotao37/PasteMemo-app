@@ -15,16 +15,15 @@ struct RelayHeroCard: View {
     @Query(filter: #Predicate<AutomationRule> { $0.enabled == true })
     private var enabledRules: [AutomationRule]
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            Divider().opacity(0.3)
             currentContent
             progressBar
             mainActions
-            Divider().opacity(0.3)
             modeRow
-            Divider().opacity(0.3)
             bottomBar
         }
     }
@@ -128,41 +127,52 @@ struct RelayHeroCard: View {
     // MARK: - Current content
 
     @ViewBuilder private var currentContent: some View {
-        if let item = manager.currentItem {
-            VStack(alignment: .leading, spacing: 6) {
-                sourceBadge(for: item)
-                Text(item.isFile ? item.displayName : heroDisplayText(item.content))
-                    .font(.system(size: 14))
-                    .lineLimit(3)
-                    .truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let preview = previewDiff(for: item) {
-                    Text("→ " + preview)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
-                        .padding(.horizontal, 8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.primary.opacity(0.05))
-                        )
-                        .overlay(
-                            Rectangle()
-                                .fill(Color.primary.opacity(0.2))
-                                .frame(width: 2),
-                            alignment: .leading
-                        )
+        let isDark = colorScheme == .dark
+        let cardShape = RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+        Group {
+            if let item = manager.currentItem {
+                VStack(alignment: .leading, spacing: 6) {
+                    sourceBadge(for: item)
+                    Text(item.isFile ? item.displayName : heroDisplayText(item.content))
+                        .font(.system(size: 13.5))
                         .lineLimit(3)
                         .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let preview = previewDiff(for: item) {
+                        Text("→ " + preview)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 5)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color.primary.opacity(0.05))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(Color.accentColor.opacity(0.22), lineWidth: 0.5)
+                            )
+                            .lineLimit(3)
+                            .truncationMode(.tail)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            } else {
+                RelayEmptyState()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-        } else {
-            RelayEmptyState()
         }
+        .background(cardShape.fill(Color.primary.opacity(isDark ? 0.06 : 0.045)))
+        .overlay(
+            cardShape.strokeBorder(
+                PasteMemoVisualStyle.specularRimGradient(isDark: isDark),
+                lineWidth: 0.55
+            )
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
 
     @ViewBuilder private func sourceBadge(for item: RelayItem) -> some View {
@@ -275,38 +285,59 @@ struct RelayHeroCard: View {
     // MARK: - Mode row
 
     private var modeRow: some View {
-        HStack(spacing: 10) {
-            Button {
+        HStack(spacing: 8) {
+            modePillButton(
+                icon: "arrow.triangle.2.circlepath",
+                title: L10n.tr("relay.loop"),
+                isActive: settingLoopEnabled
+            ) {
                 settingLoopEnabled.toggle()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 10))
-                    Text(L10n.tr("relay.loop"))
-                        .font(.system(size: 11))
-                }
-                .foregroundStyle(settingLoopEnabled ? Color.accentColor : .secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(
-                    (settingLoopEnabled ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.05)),
-                    in: Capsule()
-                )
             }
-            .buttonStyle(.plain)
             .help(L10n.tr("relay.loop"))
 
-            Toggle(isOn: $manager.autoExitOnEmpty) {
-                Text(L10n.tr("relay.autoExit.short"))
-                    .font(.system(size: 11))
+            modePillButton(
+                icon: "checkmark.circle",
+                title: L10n.tr("relay.autoExit.short"),
+                isActive: manager.autoExitOnEmpty
+            ) {
+                manager.autoExitOnEmpty.toggle()
             }
-            .toggleStyle(.checkbox)
-            .controlSize(.small)
 
             Spacer()
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
+    }
+
+    private func modePillButton(
+        icon: String,
+        title: String,
+        isActive: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isDark = colorScheme == .dark
+        return Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11, weight: isActive ? .medium : .regular))
+            }
+            .foregroundStyle(isActive ? Color.accentColor : .secondary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(
+                (isActive ? Color.accentColor.opacity(isDark ? 0.20 : 0.13) : Color.primary.opacity(0.05)),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    isActive ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.07),
+                    lineWidth: 0.5
+                )
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Bottom bar
@@ -316,7 +347,8 @@ struct RelayHeroCard: View {
             pillButton(
                 icon: manager.isPaused ? "play.fill" : "pause.fill",
                 title: manager.isPaused ? L10n.tr("relay.resume") : L10n.tr("relay.pause"),
-                tint: manager.isPaused ? .green : .secondary
+                tint: manager.isPaused ? PasteMemoVisualStyle.success : .secondary,
+                emphasized: manager.isPaused
             ) {
                 if manager.isPaused { manager.resume() } else { manager.pause() }
             }
@@ -325,7 +357,7 @@ struct RelayHeroCard: View {
                 manager.deactivate()
             }
 
-            pillButton(icon: "trash", title: L10n.tr("relay.clearAndExit"), tint: .red) {
+            pillButton(icon: "trash", title: L10n.tr("relay.clearAndExit"), tint: .red.opacity(0.85)) {
                 manager.deactivate(clearQueue: true)
             }
             .disabled(manager.items.isEmpty)
@@ -337,32 +369,48 @@ struct RelayHeroCard: View {
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: drawerOpen ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10))
+                        .font(.system(size: 10, weight: .semibold))
                     Text(drawerOpen ? L10n.tr("relay.collapse") : L10n.tr("relay.expand"))
-                        .font(.system(size: 11))
+                        .font(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Color.primary.opacity(0.06), in: Capsule())
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.055), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
             }
             .buttonStyle(.plain)
             .help(drawerOpen ? L10n.tr("relay.collapse") : L10n.tr("relay.expand"))
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
     }
 
-    private func pillButton(icon: String, title: String, tint: Color, action: @escaping () -> Void) -> some View {
+    private func pillButton(
+        icon: String,
+        title: String,
+        tint: Color,
+        emphasized: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            HStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 9))
-                Text(title).font(.system(size: 11))
+            HStack(spacing: 3.5) {
+                Image(systemName: icon).font(.system(size: 9.5, weight: .medium))
+                Text(title).font(.system(size: 11, weight: emphasized ? .semibold : .regular))
             }
             .foregroundStyle(tint)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(tint.opacity(0.1), in: Capsule())
+            .padding(.horizontal, 8.5)
+            .padding(.vertical, 4)
+            .background(
+                (emphasized ? tint.opacity(0.14) : Color.primary.opacity(0.05)),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    emphasized ? tint.opacity(0.25) : Color.primary.opacity(0.07),
+                    lineWidth: 0.5
+                )
+            )
         }
         .buttonStyle(.plain)
     }

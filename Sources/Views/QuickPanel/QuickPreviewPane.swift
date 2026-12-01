@@ -110,6 +110,14 @@ struct QuickPreviewPane: View {
         )
     }
 
+    private var quickInspections: [ClipQuickInspection] {
+        ClipQuickInspector.inspect(
+            content: item.content,
+            contentType: item.contentType,
+            isSensitive: item.isSensitive
+        )
+    }
+
     @ViewBuilder
     var body: some View {
         if item.isDeleted || item.modelContext == nil { EmptyView() } else {
@@ -118,7 +126,17 @@ struct QuickPreviewPane: View {
                 // zIndex：tooltip 气泡向下探进正文区，要压在后面的兄弟视图之上
                 editToolbar
                     .zIndex(1)
-                Divider().opacity(0.3)
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(height: 0.5)
+            }
+
+            if !isEditing, !quickInspections.isEmpty {
+                ClipQuickInspectorBar(
+                    inspections: quickInspections,
+                    onCopy: { copyInspectorText($0) },
+                    onReplace: isEditableType ? { text in applyTextTransform({ _ in text }) } : nil
+                )
             }
 
             Group {
@@ -133,7 +151,9 @@ struct QuickPreviewPane: View {
             }
             // 不铺底色：面板整体是一块 Liquid Glass，这里再压一层 4% 暗色会让预览区
             // 比搜索框/标签区暗一档，看着像两块拼起来的背景。
-            Divider().opacity(0.3)
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 0.5)
 
             propertiesSection
         }
@@ -220,6 +240,8 @@ struct QuickPreviewPane: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .disabled(editingContent.isEmpty)
+                .keyboardShortcut("s", modifiers: .command)
                 .modifier(HoverTooltip(text: L10n.tr("action.save"), highlight: false, anchorsTrailing: true))
             } else {
                 Button {
@@ -300,6 +322,10 @@ struct QuickPreviewPane: View {
     }
 
     private func saveEdit() {
+        guard !editingContent.isEmpty else {
+            NSSound.beep()
+            return
+        }
         guard editingContent != item.content else {
             cancelEdit()
             return
@@ -313,7 +339,8 @@ struct QuickPreviewPane: View {
             imageData: item.imageData,
             filePaths: item.filePaths
         )
-        item.isSensitive = SensitiveDetector.isSensitive(
+        // 敏感标记只升不降，防止编辑后意外解除用户手动设置的安全遮罩
+        item.isSensitive = item.isSensitive || SensitiveDetector.isSensitive(
             content: item.content,
             sourceAppBundleID: nil,
             contentType: item.contentType
@@ -345,7 +372,8 @@ struct QuickPreviewPane: View {
             imageData: item.imageData,
             filePaths: item.filePaths
         )
-        item.isSensitive = SensitiveDetector.isSensitive(
+        // 敏感标记只升不降，防止文本清洗误消敏感标记
+        item.isSensitive = item.isSensitive || SensitiveDetector.isSensitive(
             content: item.content,
             sourceAppBundleID: nil,
             contentType: item.contentType
@@ -376,7 +404,8 @@ struct QuickPreviewPane: View {
             imageData: item.imageData,
             filePaths: item.filePaths
         )
-        item.isSensitive = SensitiveDetector.isSensitive(
+        // 敏感标记只升不降，防止格式转换误消敏感标记
+        item.isSensitive = item.isSensitive || SensitiveDetector.isSensitive(
             content: item.content,
             sourceAppBundleID: nil,
             contentType: item.contentType
@@ -448,6 +477,8 @@ struct QuickPreviewPane: View {
             )
             .padding(14)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if item.contentType == .mixed {
+            mixedPreview
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) { previewContent }
@@ -456,6 +487,84 @@ struct QuickPreviewPane: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
+    }
+
+    @ViewBuilder
+    private var mixedPreview: some View {
+        let paths = (item.filePaths ?? "")
+            .components(separatedBy: "\n")
+            .filter { !$0.isEmpty }
+        let hasText = !item.content.isEmpty && item.content != "[Mixed]"
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if hasText {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L10n.tr("mixed.section.text"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(item.content)
+                            .font(.system(size: previewFontSize))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    .padding(10)
+                    .background(
+                        RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+                            .fill(Color.primary.opacity(0.04))
+                    )
+                }
+
+                if let data = item.imageData,
+                   let thumb = ImageCache.shared.thumbnail(for: data, key: "\(item.itemID)_mixed_quick", size: 320) ?? NSImage(data: data) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L10n.tr("mixed.section.image"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Image(nsImage: thumb)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(maxWidth: .infinity, maxHeight: 200)
+                            .clipShape(RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous))
+                    }
+                    .padding(10)
+                    .background(
+                        RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+                            .fill(Color.primary.opacity(0.04))
+                    )
+                }
+
+                if !paths.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L10n.tr("mixed.section.files", paths.count))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(paths.enumerated()), id: \.offset) { _, path in
+                                FileRow(
+                                    path: path,
+                                    onOpenInFinder: { QuickPanelWindowController.shared.dismiss() }
+                                )
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .background(
+                        RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+                            .fill(Color.primary.opacity(0.04))
+                    )
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private func copyInspectorText(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
     }
 
     @ViewBuilder
@@ -526,6 +635,7 @@ struct QuickPreviewPane: View {
                             item.content = parsed.formatted(fmt)
                             item.displayTitle = item.content
                             item.resetStaleSnapshots()
+                            ClipItemStore.saveAndNotifyContent(modelContext)
                         } label: {
                             Text(fmt.rawValue)
                                 .font(.system(size: 10, weight: .medium))

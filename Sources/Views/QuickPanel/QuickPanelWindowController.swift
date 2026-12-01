@@ -36,8 +36,8 @@ private let PANEL_DARK_DARKEN: CGFloat = 0.40
 
 /// 面板四周 1px 细线。投影是自己画的散射（见 DiffuseShadow），没有系统投影那圈接触线，
 /// 轮廓要自己勾：深色白线、浅色黑线，都压得很淡。
-private let PANEL_DARK_BORDER_ALPHA: CGFloat = 0.12
-private let PANEL_LIGHT_BORDER_ALPHA: CGFloat = 0.25
+private let PANEL_DARK_BORDER_ALPHA: CGFloat = 0.14
+private let PANEL_LIGHT_BORDER_ALPHA: CGFloat = 0.14
 
 
 /// Below this width the preview pane is hidden and the list fills the full width.
@@ -532,6 +532,7 @@ final class QuickPanelWindowController {
         let container = PanelHostView(frame: panelFrame)
         container.wantsLayer = true
         container.layer?.cornerRadius = PANEL_CORNER_RADIUS
+        container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
         container.layer?.borderWidth = 1
 

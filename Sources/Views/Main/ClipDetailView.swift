@@ -6,6 +6,7 @@ struct ClipDetailView: View {
     let item: ClipItem
     let clipboardManager: ClipboardManager
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var isEditing = false
     @State private var editingContent = ""
@@ -16,6 +17,14 @@ struct ClipDetailView: View {
 
     private var isEditableType: Bool { item.isEditableText }
 
+    private var quickInspections: [ClipQuickInspection] {
+        ClipQuickInspector.inspect(
+            content: item.content,
+            contentType: item.contentType,
+            isSensitive: item.isSensitive
+        )
+    }
+
     @ViewBuilder
     var body: some View {
         if item.isGone { EmptyView() } else {
@@ -23,30 +32,46 @@ struct ClipDetailView: View {
             actionBar
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-            Divider()
+            Rectangle()
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
+                .frame(height: 0.5)
+
+            if !isEditing, !quickInspections.isEmpty {
+                ClipQuickInspectorBar(
+                    inspections: quickInspections,
+                    onCopy: copyInspectorValue,
+                    onReplace: isEditableType ? { text in applyTextTransform({ _ in text }) } : nil
+                )
+            }
 
             if item.isSensitive, !isEditing {
                 SensitiveMask {
                     contentArea
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.primary.opacity(0.04))
             } else {
                 contentArea
-                    .background(Color.primary.opacity(0.04))
             }
 
-            Divider().opacity(0.3)
+            Rectangle()
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
+                .frame(height: 0.5)
 
             if item.contentType == .image, ocrEnabled {
                 ocrCard
-                Divider().opacity(0.3)
+                Rectangle()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05))
+                    .frame(height: 0.5)
             }
 
             propertiesCard
         }
         .onChange(of: item.persistentModelID) {
             if isEditing { cancelEdit() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("pasteMemoToggleDetailEdit"))) { _ in
+            guard isEditableType, !isEditing else { return }
+            enterEditMode()
         }
         } // isDeleted guard
     }
@@ -122,7 +147,10 @@ struct ClipDetailView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(typeColors.color(for: item.contentType))
                     .frame(width: 24, height: 24)
-                    .background(typeColors.color(for: item.contentType).opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                    .background(
+                        typeColors.color(for: item.contentType).opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.thumbRadius, style: .continuous)
+                    )
 
                 Text(detailTitle)
                     .font(.system(size: 13.5, weight: .semibold))
@@ -138,6 +166,7 @@ struct ClipDetailView: View {
                     copyButton
                     if isEditableType { editButtons }
                     if isEditableType { textTransformButtons }
+                    favoriteButton
                     sensitiveButton
                     pinButton
                     if !item.content.isEmpty { relayButton }
@@ -149,6 +178,35 @@ struct ClipDetailView: View {
         .padding(.vertical, 8)
     }
 
+    private func pillToolbarLabel(_ icon: String, title: String? = nil, tint: Color? = nil, active: Bool = false) -> some View {
+        let isDark = colorScheme == .dark
+        let accent = tint ?? .primary
+        return HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .semibold))
+            if let title {
+                Text(title)
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+        }
+        .foregroundStyle(active ? (isDark ? Color.white : accent) : .primary)
+        .padding(.horizontal, title == nil ? 8 : 10)
+        .padding(.vertical, 5)
+        .background(
+            Capsule().fill(
+                active
+                    ? accent.opacity(isDark ? 0.28 : 0.14)
+                    : Color.primary.opacity(isDark ? 0.09 : 0.055)
+            )
+        )
+        .overlay(
+            Capsule().strokeBorder(
+                active ? accent.opacity(0.34) : Color.primary.opacity(isDark ? 0.14 : 0.09),
+                lineWidth: 0.5
+            )
+        )
+    }
+
     private var copyButton: some View {
         Button {
             clipboardManager.writeToPasteboard(item)
@@ -158,10 +216,29 @@ struct ClipDetailView: View {
             )
         } label: {
             Label(L10n.tr("action.copy"), systemImage: "doc.on.doc")
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5)
+                .background(Color.accentColor, in: Capsule())
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.plain)
+        .pointerCursor()
+    }
+
+    private var favoriteButton: some View {
+        Button {
+            ActionExecutor.setFavorite(!item.isFavorite, for: [item], context: modelContext)
+        } label: {
+            pillToolbarLabel(
+                item.isFavorite ? "star.fill" : "star",
+                tint: PasteMemoVisualStyle.favorite,
+                active: item.isFavorite
+            )
+        }
+        .buttonStyle(.plain)
+        .help(item.isFavorite ? L10n.tr("action.unfavorite") : L10n.tr("action.favorite"))
+        .pointerCursor()
     }
 
     private var sensitiveButton: some View {
@@ -169,83 +246,82 @@ struct ClipDetailView: View {
             item.isSensitive.toggle()
             ClipItemStore.saveAndNotify(modelContext)
         } label: {
-            Label(
-                item.isSensitive ? L10n.tr("sensitive.unmarkSensitive") : L10n.tr("sensitive.markSensitive"),
-                systemImage: item.isSensitive ? "lock.shield" : "lock.shield.fill"
+            pillToolbarLabel(
+                item.isSensitive ? "lock.shield.fill" : "lock.shield",
+                tint: PasteMemoVisualStyle.sensitive,
+                active: item.isSensitive
             )
-            .font(.system(size: 11.5, weight: .medium))
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.plain)
+        .help(item.isSensitive ? L10n.tr("sensitive.unmarkSensitive") : L10n.tr("sensitive.markSensitive"))
+        .pointerCursor()
     }
 
     private var pinButton: some View {
         Button {
             item.isPinned.toggle()
             ClipItemStore.saveAndNotify(modelContext)
-            NotificationCenter.default.post(name: Notification.Name("clearSelection"), object: nil)
         } label: {
-            Label(
-                item.isPinned ? L10n.tr("action.unpin") : L10n.tr("action.pin"),
-                systemImage: item.isPinned ? "pin.slash" : "pin"
+            pillToolbarLabel(
+                item.isPinned ? "pin.fill" : "pin",
+                tint: PasteMemoVisualStyle.pinned,
+                active: item.isPinned
             )
-            .font(.system(size: 11.5, weight: .medium))
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.plain)
+        .help(item.isPinned ? L10n.tr("action.unpin") : L10n.tr("action.pin"))
+        .pointerCursor()
     }
 
     private var relayButton: some View {
         Button {
             RelayManager.shared.addToQueue(clipItems: [item])
         } label: {
-            Label(L10n.tr("relay.addToQueue"), systemImage: "arrow.right.arrow.left")
-                .font(.system(size: 11.5, weight: .medium))
+            pillToolbarLabel("arrow.right.arrow.left")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.plain)
+        .help(L10n.tr("relay.addToQueue"))
+        .pointerCursor()
     }
 
     private var deleteButton: some View {
         Button(role: .destructive) {
             NotificationCenter.default.post(name: Notification.Name("deleteSelectedFromDetail"), object: nil)
         } label: {
-            Label(L10n.tr("cmd.delete"), systemImage: "trash")
-                .font(.system(size: 11.5, weight: .medium))
+            pillToolbarLabel("trash", tint: .red, active: false)
+                .foregroundStyle(.red)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.plain)
+        .help(L10n.tr("cmd.delete"))
+        .pointerCursor()
     }
 
-    /// 针对可编辑条目的快捷文本格式转换操作（Markdown 转富文本、转纯文本、删除空行）
+    /// 针对可编辑条目的快捷文本转换菜单（Markdown 转换、去除空行、格式化等）
     @ViewBuilder
     private var textTransformButtons: some View {
-        Button {
-            applyMarkdownRichText()
+        Menu {
+            Button {
+                applyMarkdownRichText()
+            } label: {
+                Label(L10n.tr("action.markdownToRichText"), systemImage: "doc.richtext")
+            }
+            Button {
+                applyTextTransform(MarkdownTextConverter.toPlainText, clearsMarkdownLabel: true)
+            } label: {
+                Label(L10n.tr("action.markdownToPlain"), systemImage: "doc.plaintext")
+            }
+            Button {
+                applyTextTransform(MarkdownTextConverter.removeEmptyLines)
+            } label: {
+                Label(L10n.tr("action.removeEmptyLines"), systemImage: "rectangle.compress.vertical")
+            }
         } label: {
-            Label(L10n.tr("action.markdownToRichText"), systemImage: "doc.richtext")
-                .font(.system(size: 11.5, weight: .medium))
+            pillToolbarLabel("wand.and.stars")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-
-        Button {
-            applyTextTransform(MarkdownTextConverter.toPlainText, clearsMarkdownLabel: true)
-        } label: {
-            Label(L10n.tr("action.markdownToPlain"), systemImage: "doc.plaintext")
-                .font(.system(size: 11.5, weight: .medium))
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-
-        Button {
-            applyTextTransform(MarkdownTextConverter.removeEmptyLines)
-        } label: {
-            Label(L10n.tr("action.removeEmptyLines"), systemImage: "rectangle.compress.vertical")
-                .font(.system(size: 11.5, weight: .medium))
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .pointerCursor()
     }
 
     @ViewBuilder
@@ -253,26 +329,38 @@ struct ClipDetailView: View {
         if isEditing {
             Button { saveEdit() } label: {
                 Label(L10n.tr("action.save"), systemImage: "square.and.arrow.down")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background(editingContent.isEmpty ? Color.accentColor.opacity(0.45) : Color.accentColor, in: Capsule())
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .keyboardShortcut("s", modifiers: .command)
             .disabled(editingContent.isEmpty)
+            .pointerCursor()
 
             Button { cancelEdit() } label: {
-                Label(L10n.tr("action.cancel"), systemImage: "arrow.uturn.backward")
-                    .font(.system(size: 11.5, weight: .medium))
+                pillToolbarLabel("arrow.uturn.backward", title: L10n.tr("action.cancel"))
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .pointerCursor()
         } else {
             Button { enterEditMode() } label: {
-                Label(L10n.tr("action.edit"), systemImage: "pencil")
-                    .font(.system(size: 11.5, weight: .medium))
+                pillToolbarLabel("pencil", title: L10n.tr("action.edit"))
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .pointerCursor()
         }
+    }
+
+    private func copyInspectorValue(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        pasteboard.markAsPasteMemoWrite()
+        clipboardManager.lastChangeCount = pasteboard.changeCount
+        NotificationCenter.default.post(name: Notification.Name("copyItemFromDetail"), object: nil)
     }
 
     private func enterEditMode() {
@@ -315,7 +403,8 @@ struct ClipDetailView: View {
             imageData: item.imageData,
             filePaths: item.filePaths
         )
-        item.isSensitive = SensitiveDetector.isSensitive(
+        // 敏感标记只升不降，防止文本清洗误消敏感标记
+        item.isSensitive = item.isSensitive || SensitiveDetector.isSensitive(
             content: item.content,
             sourceAppBundleID: nil,
             contentType: item.contentType
@@ -347,7 +436,8 @@ struct ClipDetailView: View {
             imageData: item.imageData,
             filePaths: item.filePaths
         )
-        item.isSensitive = SensitiveDetector.isSensitive(
+        // 敏感标记只升不降，防止格式转换误消敏感标记
+        item.isSensitive = item.isSensitive || SensitiveDetector.isSensitive(
             content: item.content,
             sourceAppBundleID: nil,
             contentType: item.contentType
@@ -390,8 +480,69 @@ struct ClipDetailView: View {
             filePreview
         case .color:
             colorPreview
+        case .mixed:
+            mixedPreview
         default:
             textPreviewContent
+        }
+    }
+
+    @ViewBuilder
+    private var mixedPreview: some View {
+        let paths = (item.filePaths ?? "")
+            .components(separatedBy: "\n")
+            .filter { !$0.isEmpty }
+        let hasText = !item.content.isEmpty && item.content != "[Mixed]"
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if hasText {
+                    GlassCard(padding: 12, cornerRadius: PasteMemoVisualStyle.cardRadius) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L10n.tr("mixed.section.text"))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Text(item.content)
+                                .font(.system(size: 13))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
+                    }
+                }
+
+                if let data = item.imageData,
+                   let image = ImageCache.shared.thumbnail(for: data, key: "\(item.itemID)_mixed_detail", size: 480) ?? NSImage(data: data) {
+                    GlassCard(padding: 12, cornerRadius: PasteMemoVisualStyle.cardRadius) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L10n.tr("mixed.section.image"))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Image(nsImage: image)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: .infinity, maxHeight: 260)
+                                .clipShape(RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous))
+                        }
+                    }
+                }
+
+                if !paths.isEmpty {
+                    GlassCard(padding: 12, cornerRadius: PasteMemoVisualStyle.cardRadius) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L10n.tr("mixed.section.files", paths.count))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            LazyVStack(alignment: .leading, spacing: 4) {
+                                ForEach(Array(paths.enumerated()), id: \.offset) { _, path in
+                                    FileRow(path: path)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }
 
@@ -458,6 +609,8 @@ struct ClipDetailView: View {
 
     @State private var colorDisplayFormat: ColorFormat?
     @State private var pickerColor: Color = .white
+    /// 标记当前是否由此颜色条目主动唤起系统取色面板，防止设置页取色器通知跨窗口串改条目内容
+    @State private var isPickingItemColor = false
 
     @ViewBuilder
     private var colorPreview: some View {
@@ -470,6 +623,7 @@ struct ClipDetailView: View {
                     .overlay(Circle().strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
                     .shadow(color: Color(nsColor: parsed.nsColor).opacity(0.4), radius: 16, y: 6)
                     .onTapGesture {
+                        isPickingItemColor = true
                         NSApp.activate(ignoringOtherApps: true)
                         let panel = NSColorPanel.shared
                         panel.color = parsed.nsColor
@@ -478,12 +632,14 @@ struct ClipDetailView: View {
                         panel.orderFrontRegardless()
                     }
                     .onReceive(NotificationCenter.default.publisher(for: NSColorPanel.colorDidChangeNotification)) { _ in
+                        guard isPickingItemColor else { return }
                         let nsC = NSColorPanel.shared.color.usingColorSpace(.sRGB) ?? NSColorPanel.shared.color
                         let updated = ColorConverter.from(nsColor: nsC)
                         let fmt = colorDisplayFormat ?? parsed.originalFormat
                         item.content = updated.formatted(fmt)
                         item.displayTitle = item.content
                         item.resetStaleSnapshots()
+                        ClipItemStore.saveAndNotifyContent(modelContext)
                     }
 
                 Text(parsed.formatted(displayFmt))
@@ -498,6 +654,7 @@ struct ClipDetailView: View {
                             item.content = parsed.formatted(fmt)
                             item.displayTitle = item.content
                             item.resetStaleSnapshots()
+                            ClipItemStore.saveAndNotifyContent(modelContext)
                         } label: {
                             Text(fmt.rawValue)
                                 .font(.system(size: 11, weight: .medium))
@@ -516,8 +673,10 @@ struct ClipDetailView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { pickerColor = Color(nsColor: parsed.nsColor) }
+            .onDisappear { isPickingItemColor = false }
             .onChange(of: item.id) {
                 colorDisplayFormat = nil
+                isPickingItemColor = false
                 if let p = ColorConverter.parse(item.content) {
                     pickerColor = Color(nsColor: p.nsColor)
                 }
@@ -841,11 +1000,12 @@ struct ClipDetailView: View {
             }
         }
         .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.primary.opacity(0.04))
+            RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+                .fill(.thinMaterial)
+                .opacity(colorScheme == .dark ? 0.65 : 0.78)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    RoundedRectangle(cornerRadius: PasteMemoVisualStyle.cardRadius, style: .continuous)
+                        .strokeBorder(PasteMemoVisualStyle.specularRimGradient(isDark: colorScheme == .dark), lineWidth: 0.65)
                 )
         )
         .padding(.horizontal, 14)

@@ -61,6 +61,8 @@ final class ClipItemStore {
 
     var filterType: ClipContentType? = nil
     var pinnedOnly: Bool = false
+    /// 仅看收藏条目（对应 ZISFAVORITE = 1）
+    var favoriteOnly: Bool = false
     var sensitiveOnly: Bool = false
     var aiAgentOnly: Bool = false
     /// 只看短信验证码条目。判定用 `smsMessageText` 非空——短信条目的 contentType
@@ -80,6 +82,7 @@ final class ClipItemStore {
         searchText: QueryValue<String> = .unchanged,
         filterType: QueryValue<ClipContentType?> = .unchanged,
         pinnedOnly: Bool? = nil,
+        favoriteOnly: Bool? = nil,
         sensitiveOnly: Bool? = nil,
         aiAgentOnly: Bool? = nil,
         smsOnly: Bool? = nil,
@@ -99,6 +102,7 @@ final class ClipItemStore {
         case .set(let value): value
         }
         let nextPinnedOnly = pinnedOnly ?? self.pinnedOnly
+        let nextFavoriteOnly = favoriteOnly ?? self.favoriteOnly
         let nextSensitiveOnly = sensitiveOnly ?? self.sensitiveOnly
         let nextAIAgentOnly = aiAgentOnly ?? self.aiAgentOnly
         let nextSMSOnly = smsOnly ?? self.smsOnly
@@ -115,6 +119,7 @@ final class ClipItemStore {
             nextSearchText != self.searchText ||
             nextFilterType != self.filterType ||
             nextPinnedOnly != self.pinnedOnly ||
+            nextFavoriteOnly != self.favoriteOnly ||
             nextSensitiveOnly != self.sensitiveOnly ||
             nextAIAgentOnly != self.aiAgentOnly ||
             nextSMSOnly != self.smsOnly ||
@@ -124,6 +129,7 @@ final class ClipItemStore {
         self.searchText = nextSearchText
         self.filterType = nextFilterType
         self.pinnedOnly = nextPinnedOnly
+        self.favoriteOnly = nextFavoriteOnly
         self.sensitiveOnly = nextSensitiveOnly
         self.aiAgentOnly = nextAIAgentOnly
         self.smsOnly = nextSMSOnly
@@ -225,6 +231,7 @@ final class ClipItemStore {
     func resetFilters() {
         filterType = nil
         pinnedOnly = false
+        favoriteOnly = false
         sensitiveOnly = false
         aiAgentOnly = false
         smsOnly = false
@@ -263,7 +270,7 @@ final class ClipItemStore {
 
     /// Quick check: get the itemID of the latest item (no filters)
     func queryFirstItemID() -> String? {
-        guard let db = openDB() else { return nil }
+        guard let db = openDB(fresh: true) else { return nil }
         var conditions: [String] = []
         var params: [Any] = []
         addRetentionCondition(&conditions, &params)
@@ -353,6 +360,7 @@ final class ClipItemStore {
             params.append(contentsOf: rawValues)
         }
         if pinnedOnly { conditions.append("ZISPINNED = 1") }
+        if favoriteOnly { conditions.append("ZISFAVORITE = 1") }
         if sensitiveOnly { conditions.append("ZISSENSITIVE = 1") }
         if aiAgentOnly { conditions.append("ZAGENTSOURCE IS NOT NULL") }
         if smsOnly { conditions.append("ZSMSMESSAGETEXT IS NOT NULL") }
@@ -436,17 +444,89 @@ final class ClipItemStore {
     }
 
     private func addSearchCondition(_ conditions: inout [String], _ params: inout [Any]) {
-        let tokens = Self.tokenizeSearchInput(searchText)
-        guard !tokens.isEmpty else { return }
-        for token in tokens {
-            let pattern = "%\(token)%"
-            conditions.append(
-                "ZITEMID IN (SELECT itemID FROM clip_fts WHERE content LIKE ? OR displayTitle LIKE ? OR linkTitle LIKE ? OR ocrText LIKE ?)"
-            )
+        let parsed = SearchQueryParser.parse(searchText)
+        guard !parsed.clauses.isEmpty || !parsed.freeTokens.isEmpty else { return }
+
+        // 先拼接结构化算子（支持正反过滤，如 type:image、app:"Safari"、-is:sensitive）
+        for clause in parsed.clauses {
+            appendStructuredClause(clause, to: &conditions, params: &params)
+        }
+
+        // 再拼接自由文本关键词：>= 3 字符走 FTS5 trigram MATCH 索引，超长未入索引正文与短词退回转义 LIKE
+        for token in parsed.freeTokens {
+            let escapedLike = "%\(SQLiteConnection.escapeLikePattern(token))%"
+            if token.unicodeScalars.count >= 3 {
+                let phrase = "\"\(token.replacingOccurrences(of: "\"", with: "\"\""))\""
+                conditions.append(
+                    "(ZITEMID IN (SELECT itemID FROM clip_fts WHERE clip_fts MATCH ?) OR (LENGTH(ZCONTENT) > 262144 AND ZCONTENT LIKE ? ESCAPE '\\'))"
+                )
+                params.append(phrase)
+                params.append(escapedLike)
+            } else {
+                conditions.append(
+                    "ZITEMID IN (SELECT itemID FROM clip_fts WHERE content LIKE ? ESCAPE '\\' OR displayTitle LIKE ? ESCAPE '\\' OR linkTitle LIKE ? ESCAPE '\\' OR ocrText LIKE ? ESCAPE '\\')"
+                )
+                params.append(escapedLike)
+                params.append(escapedLike)
+                params.append(escapedLike)
+                params.append(escapedLike)
+            }
+        }
+    }
+
+    /// 将单个结构化搜索算子转为参数化 SQL 条件
+    private func appendStructuredClause(
+        _ clause: ParsedSearchQuery.Clause,
+        to conditions: inout [String],
+        params: inout [Any]
+    ) {
+        switch clause.kind {
+        case .contentType(let type):
+            let rawValues = type == .text
+                ? [type.rawValue, ClipContentType.phone.rawValue, ClipContentType.email.rawValue]
+                : [type.rawValue]
+            let placeholders = rawValues.map { _ in "?" }.joined(separator: ", ")
+            let baseExpr: String
+            if let mixedClause = Self.mixedCrossoverSQL(for: type) {
+                baseExpr = "(ZCONTENTTYPERAW IN (\(placeholders)) OR \(mixedClause))"
+            } else {
+                baseExpr = "ZCONTENTTYPERAW IN (\(placeholders))"
+            }
+            conditions.append(clause.isNegated ? "NOT \(baseExpr)" : baseExpr)
+            params.append(contentsOf: rawValues)
+
+        case .sourceApp(let app):
+            let pattern = "%\(SQLiteConnection.escapeLikePattern(app))%"
+            if clause.isNegated {
+                conditions.append("(ZSOURCEAPP IS NULL OR ZSOURCEAPP NOT LIKE ? ESCAPE '\\')")
+            } else {
+                conditions.append("ZSOURCEAPP LIKE ? ESCAPE '\\'")
+            }
             params.append(pattern)
-            params.append(pattern)
-            params.append(pattern)
-            params.append(pattern)
+
+        case .groupName(let name):
+            if clause.isNegated {
+                conditions.append("(ZGROUPNAME IS NULL OR ZGROUPNAME != ?)")
+            } else {
+                conditions.append("ZGROUPNAME = ?")
+            }
+            params.append(name)
+
+        case .state(let state):
+            let positiveExpr: String
+            switch state {
+            case .pinned:
+                positiveExpr = "ZISPINNED = 1"
+            case .favorite:
+                positiveExpr = "ZISFAVORITE = 1"
+            case .sensitive:
+                positiveExpr = "ZISSENSITIVE = 1"
+            case .hasOCR:
+                positiveExpr = "(ZOCRTEXT IS NOT NULL AND ZOCRTEXT != '')"
+            case .sms:
+                positiveExpr = "ZSMSMESSAGETEXT IS NOT NULL"
+            }
+            conditions.append(clause.isNegated ? "NOT (\(positiveExpr))" : positiveExpr)
         }
     }
 
@@ -494,6 +574,7 @@ final class ClipItemStore {
     struct SidebarCounts {
         var all = 0
         var pinned = 0
+        var favorites = 0
         var sensitive = 0
         var aiAgent = 0
         var sms = 0
@@ -522,18 +603,20 @@ final class ClipItemStore {
             """
             SELECT COUNT(*),
                    COALESCE(SUM(CASE WHEN ZISPINNED = 1 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN ZISFAVORITE = 1 THEN 1 ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN ZISSENSITIVE = 1 THEN 1 ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN ZAGENTSOURCE IS NOT NULL THEN 1 ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN ZSMSMESSAGETEXT IS NOT NULL THEN 1 ELSE 0 END), 0)
             FROM ZCLIPITEM
             """,
-            columnCount: 5
+            columnCount: 6
         )
         counts.all = summary[0]
         counts.pinned = summary[1]
-        counts.sensitive = summary[2]
-        counts.aiAgent = summary[3]
-        counts.sms = summary[4]
+        counts.favorites = summary[2]
+        counts.sensitive = summary[3]
+        counts.aiAgent = summary[4]
+        counts.sms = summary[5]
         let visibleTypes = Set(ClipContentType.visibleCases)
         for (rawType, count) in db.queryStringIntPairs(
             "SELECT ZCONTENTTYPERAW, COUNT(*) FROM ZCLIPITEM GROUP BY ZCONTENTTYPERAW"
@@ -632,17 +715,21 @@ final class ClipItemStore {
 
     // MARK: - Helpers
 
-    /// Always returns a fresh SQLite connection. Opening is cheap (~hundreds of µs
-    /// on local files) and eliminates an entire class of "cached connection doesn't
-    /// see the latest SwiftData write" bugs (e.g. new group not appearing, multi-file
-    /// paste not bumping to top, group reorder not reflected in quick panel).
-    /// Callers don't need to remember to invalidate — every query sees fresh data.
-    private func openDB() -> SQLiteConnection? {
-        _db?.close()
-        _db = nil
+    /// 复用当前有效的 SQLite 只读连接（单轮刷新内连续执行多次查询只开一次连接）；
+    /// 当数据发生写入变更时由 `invalidateDB()` 关闭，确保下次查询读到最新 WAL 提交。
+    private func openDB(fresh: Bool = false) -> SQLiteConnection? {
+        if fresh {
+            _db?.close()
+            _db = nil
+        }
+        if let existing = _db {
+            return existing
+        }
         guard let url = storeURL else { return nil }
-        _db = SQLiteConnection(path: url.path)
-        return _db
+        let connection = SQLiteConnection(path: url.path)
+        connection?.setBusyTimeout(milliseconds: 1000)
+        _db = connection
+        return connection
     }
 
     private var storeURL: URL? {

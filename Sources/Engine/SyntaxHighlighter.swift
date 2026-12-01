@@ -1,12 +1,13 @@
 import AppKit
 
+/// 在独立后台 Actor 串行执行语法高亮，避免占用主线程导致列表/预览卡顿
 actor SyntaxHighlightWorker {
     static let shared = SyntaxHighlightWorker()
 
-    func highlight(code: String, language: String) async -> [HighlightToken] {
-        await MainActor.run {
-            HighlightEngine.shared.highlight(code, language: language)
-        }
+    private lazy var core = HighlightJSCore(jsSource: HighlightJSCore.loadBundledJSSource())
+
+    func highlight(code: String, language: String) -> [HighlightToken] {
+        core.highlight(code, language: language)
     }
 }
 
@@ -29,6 +30,89 @@ struct SyntaxTheme {
     let literal: NSColor
     let deletion: NSColor
     let addition: NSColor
+    private let scopeMap: [String: NSColor]
+
+    init(
+        keyword: NSColor,
+        string: NSColor,
+        comment: NSColor,
+        number: NSColor,
+        type: NSColor,
+        function: NSColor,
+        attribute: NSColor,
+        tag: NSColor,
+        property: NSColor,
+        plain: NSColor,
+        builtIn: NSColor,
+        meta: NSColor,
+        params: NSColor,
+        literal: NSColor,
+        deletion: NSColor,
+        addition: NSColor
+    ) {
+        self.keyword = keyword
+        self.string = string
+        self.comment = comment
+        self.number = number
+        self.type = type
+        self.function = function
+        self.attribute = attribute
+        self.tag = tag
+        self.property = property
+        self.plain = plain
+        self.builtIn = builtIn
+        self.meta = meta
+        self.params = params
+        self.literal = literal
+        self.deletion = deletion
+        self.addition = addition
+        // 初始化时一次性构建查找字典，避免每个 Token 渲染时重复分配
+        self.scopeMap = [
+            "keyword": keyword,
+            "built_in": builtIn,
+            "type": type,
+            "class": type,
+            "title": function,
+            "title.class_": type,
+            "title.class.inherited__": type,
+            "title.function_": function,
+            "title.function.invoke__": function,
+            "function": function,
+            "string": string,
+            "comment": comment,
+            "doctag": comment,
+            "number": number,
+            "literal": literal,
+            "attr": property,
+            "attribute": attribute,
+            "variable": plain,
+            "variable.language_": keyword,
+            "variable.constant_": literal,
+            "template-variable": string,
+            "regexp": string,
+            "tag": tag,
+            "name": tag,
+            "selector-tag": tag,
+            "selector-id": property,
+            "selector-class": property,
+            "property": property,
+            "params": params,
+            "meta": meta,
+            "meta keyword": keyword,
+            "meta string": string,
+            "symbol": literal,
+            "bullet": literal,
+            "link": string,
+            "subst": plain,
+            "section": function,
+            "emphasis": plain,
+            "strong": plain,
+            "formula": plain,
+            "quote": comment,
+            "addition": addition,
+            "deletion": deletion,
+        ]
+    }
 
     @MainActor
     static var current: SyntaxTheme {
@@ -76,55 +160,7 @@ struct SyntaxTheme {
 
     /// Map highlight.js CSS scope to theme color.
     func color(forScope scope: String) -> NSColor {
-        SCOPE_MAP[scope] ?? plain
-    }
-
-    private var SCOPE_MAP: [String: NSColor] {
-        [
-            "keyword": keyword,
-            "built_in": builtIn,
-            "type": type,
-            "class": type,
-            "title": function,
-            "title.class_": type,
-            "title.class.inherited__": type,
-            "title.function_": function,
-            "title.function.invoke__": function,
-            "function": function,
-            "string": string,
-            "comment": comment,
-            "doctag": comment,
-            "number": number,
-            "literal": literal,
-            "attr": property,
-            "attribute": attribute,
-            "variable": plain,
-            "variable.language_": keyword,
-            "variable.constant_": literal,
-            "template-variable": string,
-            "regexp": string,
-            "tag": tag,
-            "name": tag,
-            "selector-tag": tag,
-            "selector-id": property,
-            "selector-class": property,
-            "property": property,
-            "params": params,
-            "meta": meta,
-            "meta keyword": keyword,
-            "meta string": string,
-            "symbol": literal,
-            "bullet": literal,
-            "link": string,
-            "subst": plain,
-            "section": function,
-            "emphasis": plain,
-            "strong": plain,
-            "formula": plain,
-            "quote": comment,
-            "addition": addition,
-            "deletion": deletion,
-        ]
+        scopeMap[scope] ?? plain
     }
 }
 
@@ -199,6 +235,7 @@ enum SyntaxHighlighter {
         let tokens = HighlightEngine.shared.highlight(codeToHighlight, language: lang.hljsName)
 
         let result = NSMutableAttributedString()
+        result.beginEditing()
         for token in tokens {
             let color = token.scope.map { theme.color(forScope: $0) } ?? theme.plain
             var attrs = baseAttrs
@@ -211,6 +248,7 @@ enum SyntaxHighlighter {
             let remaining = String(code.dropFirst(MAX_HIGHLIGHT_LENGTH))
             result.append(NSAttributedString(string: remaining, attributes: baseAttrs))
         }
+        result.endEditing()
 
         putCache(cacheKey, result)
         return result
@@ -241,6 +279,7 @@ enum SyntaxHighlighter {
         let tokens = await SyntaxHighlightWorker.shared.highlight(code: codeToHighlight, language: lang.hljsName)
 
         let result = NSMutableAttributedString()
+        result.beginEditing()
         for token in tokens {
             let color = token.scope.map { theme.color(forScope: $0) } ?? theme.plain
             var attrs = baseAttrs
@@ -252,6 +291,7 @@ enum SyntaxHighlighter {
             let remaining = String(code.dropFirst(MAX_HIGHLIGHT_LENGTH))
             result.append(NSAttributedString(string: remaining, attributes: baseAttrs))
         }
+        result.endEditing()
 
         let final = NSAttributedString(attributedString: result)
         putCache(cacheKey, final)

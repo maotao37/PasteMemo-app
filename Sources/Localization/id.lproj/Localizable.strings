@@ -1248,3 +1248,17 @@ Gunakan %@ untuk menempel satu per satu.";
 "storage.custom.title" = "Rentang Khusus";
 "storage.custom.from" = "Dari";
 "storage.custom.to" = "Sampai";
+
+"action.newSmartGroup" = "Grup Pintar Baru…";
+"detail.language.auto" = "Otomatis";
+"inspector.applyReplace" = "Ganti Konten";
+"inspector.base64.copy" = "Dekode: %@";
+"inspector.json.format" = "Format JSON";
+"inspector.json.minify" = "Perkecil JSON";
+"inspector.jwt.expires" = "Kedaluwarsa: %@";
+"inspector.jwt.header" = "Header";
+"inspector.jwt.inspect" = "Periksa JWT";
+"inspector.jwt.payload" = "Payload";
+"inspector.timestamp.copyISO" = "Salin ISO 8601";
+"inspector.url.clean" = "Bersihkan URL";
+"inspector.url.decode" = "Dekode URL";

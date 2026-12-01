@@ -1276,3 +1276,17 @@
 "storage.custom.title" = "기간 지정";
 "storage.custom.from" = "시작";
 "storage.custom.to" = "종료";
+
+"action.newSmartGroup" = "새 스마트 그룹…";
+"detail.language.auto" = "자동";
+"inspector.applyReplace" = "결과로 바꾸기";
+"inspector.base64.copy" = "디코드: %@";
+"inspector.json.format" = "JSON 포맷";
+"inspector.json.minify" = "JSON 압축";
+"inspector.jwt.expires" = "만료: %@";
+"inspector.jwt.header" = "헤더";
+"inspector.jwt.inspect" = "JWT 보기";
+"inspector.jwt.payload" = "페이로드";
+"inspector.timestamp.copyISO" = "ISO 8601 복사";
+"inspector.url.clean" = "추적 파라미터 제거";
+"inspector.url.decode" = "URL 디코드";

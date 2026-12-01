@@ -16,6 +16,19 @@ final class SQLiteConnection {
         }
     }
 
+    /// 确保实例释放时自动关闭 SQLite 句柄，避免文件描述符与 WAL 共享内存泄漏
+    deinit {
+        close()
+    }
+
+    /// 转义 SQL LIKE 模式中的通配符（\、% 与 _），配合 `ESCAPE '\'` 使用
+    static func escapeLikePattern(_ raw: String) -> String {
+        raw
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+    }
+
     /// 返回是否成功。DDL 维护路径要看它：DROP 成功、CREATE 失败这种半截状态以前被
     /// 吞掉的返回值全盖住了。
     @discardableResult

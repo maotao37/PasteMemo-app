@@ -83,7 +83,7 @@ struct DataPorterSection: View {
             SecureField(L10n.tr("dataPorter.password"), text: $importPassword)
                 .frame(width: 260)
             HStack {
-                Button(L10n.tr("settings.general")) { // Cancel
+                Button(L10n.tr("action.cancel")) {
                     isPasswordSheetPresented = false
                     importPassword = ""
                     pendingImportData = nil

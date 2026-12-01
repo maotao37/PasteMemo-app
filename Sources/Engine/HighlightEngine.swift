@@ -3,28 +3,24 @@ import JavaScriptCore
 
 // MARK: - Highlight Token
 
-struct HighlightToken {
+struct HighlightToken: Sendable {
     let text: String
     let scope: String?
 }
 
-// MARK: - Engine
+// MARK: - 独立非隔离语法高亮核心（供主线程与后台 Actor 各自独占使用）
 
-/// Wraps highlight.js via JavaScriptCore for language detection and syntax highlighting.
-/// Uses a cached JSContext on main thread for performance.
-@MainActor
-final class HighlightEngine {
-    static let shared = HighlightEngine()
-
+/// 封装独立的 JSVirtualMachine 与 JSContext，避免跨线程共享同一虚拟机或把高亮任务推回主线程。
+final class HighlightJSCore {
     private let jsSource: String
+    private var cachedVM: JSVirtualMachine?
     private var cachedContext: JSContext?
 
-    /// LRU cache for highlight results: hash-based key → tokens
+    /// LRU 缓存：哈希键 → 解析后的 Token 列表
     private var highlightCache: [Int: [HighlightToken]] = [:]
     private var cacheKeys: [Int] = []
     private let maxCacheSize = 50
 
-    /// Languages to consider during auto-detection.
     private let candidateLanguages = [
         "c", "cpp", "csharp", "python", "swift", "java", "kotlin",
         "go", "rust", "javascript", "typescript", "sql", "bash", "shell",
@@ -33,7 +29,11 @@ final class HighlightEngine {
         "diff", "makefile", "perl",
     ]
 
-    private init() {
+    init(jsSource: String) {
+        self.jsSource = jsSource
+    }
+
+    static func loadBundledJSSource() -> String {
         guard let url = Bundle.pasteMemoResources.url(
             forResource: "highlight.min",
             withExtension: "js",
@@ -41,10 +41,8 @@ final class HighlightEngine {
         ) else {
             fatalError("highlight.min.js not found in bundle")
         }
-        jsSource = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
     }
-
-    // MARK: - Detection
 
     struct DetectionResult {
         let language: String
@@ -53,10 +51,10 @@ final class HighlightEngine {
 
     func detectLanguage(_ code: String) -> DetectionResult? {
         let ctx = getContext()
-        let langsArray = candidateLanguages.map { "'\($0)'" }.joined(separator: ",")
-        let escaped = escapeForJS(code)
-        let script = "var r = hljs.highlightAuto('\(escaped)', [\(langsArray)]); " +
-            "JSON.stringify({language: r.language, relevance: r.relevance})"
+        // 直接注入 JS 全局变量，省去多轮字符串转义与大段脚本拼接拷贝
+        ctx.setObject(code, forKeyedSubscript: "__pmDetectCode" as NSString)
+        ctx.setObject(candidateLanguages, forKeyedSubscript: "__pmCandidateLangs" as NSString)
+        let script = "(function(){var r=hljs.highlightAuto(__pmDetectCode,__pmCandidateLangs);__pmDetectCode='';return JSON.stringify({language:r.language,relevance:r.relevance});})()"
 
         guard let result = ctx.evaluateScript(script),
               !result.isUndefined,
@@ -70,8 +68,6 @@ final class HighlightEngine {
         guard relevance >= 5 else { return nil }
         return DetectionResult(language: language, relevance: relevance)
     }
-
-    // MARK: - Highlighting
 
     func highlight(_ code: String, language: String) -> [HighlightToken] {
         var hasher = Hasher()
@@ -87,8 +83,10 @@ final class HighlightEngine {
         }
 
         let ctx = getContext()
-        let escaped = escapeForJS(code)
-        let script = "(function(){return hljs.highlight('\(escaped)',{language:'\(language)',ignoreIllegals:true}).value})()"
+        // 通过上下文变量传参，零字符串转义开销
+        ctx.setObject(code, forKeyedSubscript: "__pmCode" as NSString)
+        ctx.setObject(language, forKeyedSubscript: "__pmLang" as NSString)
+        let script = "(function(){var v=hljs.highlight(__pmCode,{language:__pmLang,ignoreIllegals:true}).value;__pmCode='';return v;})()"
 
         guard let result = ctx.evaluateScript(script),
               !result.isUndefined,
@@ -99,8 +97,6 @@ final class HighlightEngine {
         putCache(cacheKey, tokens)
         return tokens
     }
-
-    // MARK: - Cache
 
     private func putCache(_ key: Int, _ tokens: [HighlightToken]) {
         if highlightCache[key] != nil {
@@ -113,8 +109,6 @@ final class HighlightEngine {
         cacheKeys.append(key)
     }
 
-    // MARK: - HTML → Tokens
-
     private func parseTokens(from html: String) -> [HighlightToken] {
         var tokens: [HighlightToken] = []
         var scopeStack: [String?] = [nil]
@@ -122,30 +116,33 @@ final class HighlightEngine {
         let count = chars.count
         var i = 0
 
-        while i < count {
-            if chars[i] == 0x3C { // '<'
-                if let tagEnd = findClosingAngle(chars, from: i, count: count) {
-                    let tagStr = String(utf16CodeUnits: Array(chars[i...tagEnd]), count: tagEnd - i + 1)
+        chars.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            while i < count {
+                if chars[i] == 0x3C { // '<'
+                    if let tagEnd = findClosingAngle(chars, from: i, count: count) {
+                        let tagStr = String(utf16CodeUnits: base + i, count: tagEnd - i + 1)
 
-                    if tagStr.hasPrefix("<span") {
-                        scopeStack.append(extractScope(from: tagStr))
-                    } else if tagStr == "</span>" {
-                        if scopeStack.count > 1 { scopeStack.removeLast() }
+                        if tagStr.hasPrefix("<span") {
+                            scopeStack.append(extractScope(from: tagStr))
+                        } else if tagStr == "</span>" {
+                            if scopeStack.count > 1 { scopeStack.removeLast() }
+                        }
+                        i = tagEnd + 1
+                        continue
                     }
-                    i = tagEnd + 1
-                    continue
                 }
-            }
 
-            var textEnd = i
-            while textEnd < count && chars[textEnd] != 0x3C { textEnd += 1 }
+                var textEnd = i
+                while textEnd < count && chars[textEnd] != 0x3C { textEnd += 1 }
 
-            if i < textEnd {
-                let raw = String(utf16CodeUnits: Array(chars[i..<textEnd]), count: textEnd - i)
-                let decoded = decodeHTMLEntities(raw)
-                tokens.append(HighlightToken(text: decoded, scope: scopeStack.last ?? nil))
+                if i < textEnd {
+                    let raw = String(utf16CodeUnits: base + i, count: textEnd - i)
+                    let decoded = decodeHTMLEntities(raw)
+                    tokens.append(HighlightToken(text: decoded, scope: scopeStack.last ?? nil))
+                }
+                i = textEnd
             }
-            i = textEnd
         }
 
         return tokens
@@ -177,27 +174,39 @@ final class HighlightEngine {
             .replacingOccurrences(of: "&#39;", with: "'")
     }
 
-    // MARK: - JSContext
-
     private func getContext() -> JSContext {
         if let ctx = cachedContext { return ctx }
-        let ctx = JSContext()!
+        let vm = JSVirtualMachine()!
+        let ctx = JSContext(virtualMachine: vm)!
         ctx.exceptionHandler = { _, _ in }
         ctx.evaluateScript(jsSource)
+        cachedVM = vm
         cachedContext = ctx
         return ctx
     }
+}
 
-    // MARK: - Escaping
+// MARK: - 主线程共享引擎入口
 
-    private func escapeForJS(_ text: String) -> String {
-        text.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "'", with: "\\'")
-            .replacingOccurrences(of: "\n", with: "\\n")
-            .replacingOccurrences(of: "\r", with: "\\r")
-            .replacingOccurrences(of: "\t", with: "\\t")
-            .replacingOccurrences(of: "\0", with: "")
-            .replacingOccurrences(of: "\u{2028}", with: "\\n")
-            .replacingOccurrences(of: "\u{2029}", with: "\\n")
+/// 主线程同步检测与高亮入口（保持既有对外接口兼容）
+@MainActor
+final class HighlightEngine {
+    static let shared = HighlightEngine()
+
+    static let bundledJSSource: String = HighlightJSCore.loadBundledJSSource()
+    private let core: HighlightJSCore
+
+    private init() {
+        core = HighlightJSCore(jsSource: Self.bundledJSSource)
+    }
+
+    typealias DetectionResult = HighlightJSCore.DetectionResult
+
+    func detectLanguage(_ code: String) -> DetectionResult? {
+        core.detectLanguage(code)
+    }
+
+    func highlight(_ code: String, language: String) -> [HighlightToken] {
+        core.highlight(code, language: language)
     }
 }

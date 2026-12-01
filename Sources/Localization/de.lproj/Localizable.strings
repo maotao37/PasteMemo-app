@@ -1260,3 +1260,17 @@ Verwenden Sie %@ zum Einfügen.";
 "storage.custom.title" = "Eigener Zeitraum";
 "storage.custom.from" = "Von";
 "storage.custom.to" = "Bis";
+
+"action.newSmartGroup" = "Neue intelligente Gruppe…";
+"detail.language.auto" = "Automatisch";
+"inspector.applyReplace" = "Inhalt ersetzen";
+"inspector.base64.copy" = "Dekodiert: %@";
+"inspector.json.format" = "JSON formatieren";
+"inspector.json.minify" = "JSON minimieren";
+"inspector.jwt.expires" = "Läuft ab: %@";
+"inspector.jwt.header" = "Header";
+"inspector.jwt.inspect" = "JWT prüfen";
+"inspector.jwt.payload" = "Payload";
+"inspector.timestamp.copyISO" = "ISO 8601 kopieren";
+"inspector.url.clean" = "Tracking entfernen";
+"inspector.url.decode" = "URL dekodieren";

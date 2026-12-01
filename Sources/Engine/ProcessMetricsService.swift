@@ -43,11 +43,16 @@ public struct ProcessMetricsSnapshot: Sendable {
 
 /// 进程资源采样服务，提供当前进程的 CPU、内存、磁盘占用等指标
 public enum ProcessMetricsService {
+    /// 磁盘占用缓存有效期（秒），避免高频轮询反复递归遍历目录
+    private static let diskCacheTTL: TimeInterval = 30.0
+    private static let diskCacheLock = NSLock()
+    private static var cachedDiskUsage: (timestamp: Date, result: (appBytes: Int64, freeBytes: Int64, totalBytes: Int64))?
+
     /// 获取当前进程各项资源指标的实时快照
-    public static func current() -> ProcessMetricsSnapshot {
+    public static func current(includeDiskRefresh: Bool = false) -> ProcessMetricsSnapshot {
         let cpu = fetchCPUUsage()
         let memory = fetchMemoryUsage()
-        let disk = fetchDiskUsage()
+        let disk = fetchDiskUsage(forceRefresh: includeDiskRefresh)
 
         return ProcessMetricsSnapshot(
             cpuUsage: cpu,
@@ -66,6 +71,10 @@ public enum ProcessMetricsService {
         let kr = task_threads(mach_task_self_, &threadList, &threadCount)
         guard kr == KERN_SUCCESS, let threads = threadList else { return 0.0 }
         defer {
+            // 先逐个释放线程端口的 send right，再回收数组虚拟内存，避免长期轮询泄漏内核端口
+            for i in 0..<Int(threadCount) {
+                mach_port_deallocate(mach_task_self_, threads[i])
+            }
             let size = vm_size_t(threadCount * UInt32(MemoryLayout<thread_t>.size))
             vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: threads)), size)
         }
@@ -115,7 +124,16 @@ public enum ProcessMetricsService {
     }
 
     /// 获取磁盘相关指标（程序磁盘总占用、系统磁盘剩余空间及总空间）
-    public static func fetchDiskUsage() -> (appBytes: Int64, freeBytes: Int64, totalBytes: Int64) {
+    public static func fetchDiskUsage(forceRefresh: Bool = true) -> (appBytes: Int64, freeBytes: Int64, totalBytes: Int64) {
+        if !forceRefresh {
+            diskCacheLock.lock()
+            let cached = cachedDiskUsage
+            diskCacheLock.unlock()
+            if let cached, Date().timeIntervalSince(cached.timestamp) < diskCacheTTL {
+                return cached.result
+            }
+        }
+
         let bundleID = Bundle.main.bundleIdentifier ?? "com.lifedever.pastememo"
         var appBytes: Int64 = 0
 
@@ -136,9 +154,13 @@ public enum ProcessMetricsService {
         let logsDir = home.appendingPathComponent("Library/Logs/\(bundleID)")
         appBytes += directoryOrFileSize(logsDir)
 
-        // 4. 应用程序 Bundle 本身占用
+        // 4. 应用程序 Bundle 本身占用（开发态非 .app 运行时仅统计可执行文件自身，避免误扫整个构建目录）
         let bundleURL = Bundle.main.bundleURL
-        appBytes += directoryOrFileSize(bundleURL)
+        if bundleURL.pathExtension == "app" {
+            appBytes += directoryOrFileSize(bundleURL)
+        } else if let executableURL = Bundle.main.executableURL {
+            appBytes += directoryOrFileSize(executableURL)
+        }
 
         // 5. 磁盘总空间与可用空间
         var freeBytes: Int64 = 0
@@ -150,7 +172,11 @@ public enum ProcessMetricsService {
             }
         }
 
-        return (appBytes, freeBytes, totalBytes)
+        let result = (appBytes, freeBytes, totalBytes)
+        diskCacheLock.lock()
+        cachedDiskUsage = (Date(), result)
+        diskCacheLock.unlock()
+        return result
     }
 
     /// 统计目录或文件的真实磁盘占用大小

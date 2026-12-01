@@ -34,6 +34,8 @@ enum CommandAction: Hashable {
     case addToRelay
     case splitAndRelay
     case pin(isPinned: Bool)
+    /// 收藏 / 取消收藏条目（对应主窗口收藏栏与 `is:favorite` 筛选）
+    case favorite(isFavorite: Bool)
     case toggleSensitive(isSensitive: Bool)
     /// 改写条目文字（只有快捷面板会放出这一行，见 `CommandPaletteContent.canEdit`）。
     /// `E` 和面板里的 ⌘E 对上——卡片匹配字母不看修饰键，菜单开着时按 ⌘E 也落到这一行。
@@ -62,6 +64,7 @@ enum CommandAction: Hashable {
         case .addToRelay: "arrow.right.arrow.left"
         case .splitAndRelay: "scissors"
         case .pin(let pinned): pinned ? "pin.slash" : "pin"
+        case .favorite(let favorite): favorite ? "star.slash" : "star"
         case .toggleSensitive(let sensitive): sensitive ? "lock.open" : "lock.shield"
         case .edit: "pencil"
         case .merge: "arrow.triangle.merge"
@@ -88,6 +91,7 @@ enum CommandAction: Hashable {
         case .addToRelay: L10n.tr("relay.addToQueue")
         case .splitAndRelay: L10n.tr("relay.splitAndRelay")
         case .pin(let pinned): pinned ? L10n.tr("action.unpin") : L10n.tr("action.pin")
+        case .favorite(let favorite): favorite ? L10n.tr("action.unfavorite") : L10n.tr("action.favorite")
         case .toggleSensitive(let sensitive): sensitive ? L10n.tr("sensitive.unmarkSensitive") : L10n.tr("sensitive.markSensitive")
         case .edit: L10n.tr("action.edit")
         case .merge: L10n.tr("action.merge")
@@ -112,6 +116,7 @@ enum CommandAction: Hashable {
         case .addToRelay: "R"
         case .splitAndRelay: "S"
         case .pin: "T"
+        case .favorite: "F"
         case .toggleSensitive: "H" // hide；`E` 让给了编辑
         case .edit: "E"
         case .merge: "M"
@@ -136,6 +141,7 @@ enum CommandAction: Hashable {
         case .addToRelay: 15 // R
         case .splitAndRelay: 1 // S
         case .pin: 17        // T
+        case .favorite: 3    // F
         case .toggleSensitive: 4  // H
         case .edit: 14       // E
         case .merge: 46      // M
@@ -160,7 +166,7 @@ enum CommandAction: Hashable {
         case .openLink, .pasteEntityCode,
              .retryOCR, .pasteOCR, .openInPreview, .showInFinder: 1
         case .copy, .addToRelay, .splitAndRelay: 2
-        case .edit, .pin, .toggleSensitive, .merge, .delete: 3
+        case .edit, .pin, .favorite, .toggleSensitive, .merge, .delete: 3
         case .runRule: 4
         }
     }
@@ -275,6 +281,7 @@ struct CommandPaletteContent: View {
             .copy,
             .addToRelay,
             .pin(isPinned: selection.contains(where: \.isPinned)),
+            .favorite(isFavorite: selection.contains(where: \.isFavorite)),
             .toggleSensitive(isSensitive: selection.contains(where: \.isSensitive)),
         ]
         if ClipMerge.canMerge(selection) {
@@ -349,11 +356,13 @@ struct CommandPaletteContent: View {
             list.append(.splitAndRelay)
         }
         let isPinned = isMultiSelected ? false : (item?.isPinned ?? false)
+        let isFavorite = isMultiSelected ? false : (item?.isFavorite ?? false)
         let isSensitive = isMultiSelected ? false : (item?.isSensitive ?? false)
         if canEdit, !isMultiSelected, item?.isEditableText == true {
             list.append(.edit)
         }
         list.append(.pin(isPinned: isPinned))
+        list.append(.favorite(isFavorite: isFavorite))
         list.append(.toggleSensitive(isSensitive: isSensitive))
         list.append(.delete)
         // Manual-trigger automation rules, appended after built-in actions so
@@ -494,26 +503,13 @@ struct CommandPaletteContent: View {
                 .truncationMode(.tail)
             Spacer(minLength: 12)
             if let key = action.shortcutKey ?? ruleDigit {
-                // 独立圆角小方块 + 细描边，而不是一块糊上去的浅灰底
-                Text(key)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(Color.primary.opacity(0.10), lineWidth: 0.5)
-                    )
+                GlassKeyCap(text: key, fontSize: 11, minSize: CGSize(width: 22, height: 22), highlighted: isSelected)
             }
         }
         .padding(.horizontal, 10)
-        // 5 而不是 8：动作项十几条，行高每多 3pt 就多占 40pt，直接决定「一屏能不能
-        // 望全」——望不全就得滚动，用户就没法扫一眼直接按快捷键。
         .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8)
-                // 中性灰而非 accentColor：面板整体是柔和玻璃，一颗饱和蓝是全场
-                // 唯一的高饱和色，必然跳出来。
+            RoundedRectangle(cornerRadius: PasteMemoVisualStyle.rowRadius, style: .continuous)
                 .fill(isSelected ? Color.primary.opacity(0.09) : .clear)
         )
         .contentShape(Rectangle())
@@ -536,27 +532,33 @@ struct CommandPaletteContent: View {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let code = Int(event.keyCode)
             let hasControl = event.modifierFlags.contains(.control)
+            if !actions.isEmpty, selectedIndex >= actions.count {
+                selectedIndex = actions.count - 1
+            }
             switch code {
             case 53: dismiss(); return nil // Esc
             case 40 where event.modifierFlags.contains(.command): dismiss(); return nil // Cmd+K
             case 13 where event.modifierFlags.contains(.command): dismiss(); return nil // Cmd+W
             case 126: // Up
-                selectedIndex = selectedIndex > 0 ? selectedIndex - 1 : actions.count - 1; return nil
+                guard !actions.isEmpty else { return nil }
+                selectedIndex = selectedIndex > 0 ? selectedIndex - 1 : actions.count - 1
+                return nil
             case 125: // Down
-                selectedIndex = selectedIndex < actions.count - 1 ? selectedIndex + 1 : 0; return nil
-            case 35: // P
-                if hasControl {
-                    selectedIndex = selectedIndex > 0 ? selectedIndex - 1 : actions.count - 1
-                    return nil
-                }
-                return event
-            case 45: // N
-                if hasControl {
-                    selectedIndex = selectedIndex < actions.count - 1 ? selectedIndex + 1 : 0
-                    return nil
-                }
-                return event
-            case 36: execute(actions[selectedIndex]); return nil // Enter
+                guard !actions.isEmpty else { return nil }
+                selectedIndex = selectedIndex < actions.count - 1 ? selectedIndex + 1 : 0
+                return nil
+            case 35 where hasControl: // Ctrl+P（单键 P 留给默认分支匹配动作快捷键）
+                guard !actions.isEmpty else { return nil }
+                selectedIndex = selectedIndex > 0 ? selectedIndex - 1 : actions.count - 1
+                return nil
+            case 45 where hasControl: // Ctrl+N
+                guard !actions.isEmpty else { return nil }
+                selectedIndex = selectedIndex < actions.count - 1 ? selectedIndex + 1 : 0
+                return nil
+            case 36: // Enter
+                guard selectedIndex >= 0, selectedIndex < actions.count else { return nil }
+                execute(actions[selectedIndex])
+                return nil
             default:
                 if let match = actions.first(where: { $0.keyCode == code }) {
                     execute(match); return nil

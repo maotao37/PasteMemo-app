@@ -64,6 +64,9 @@ final class MCPSocketServer {
             return
         }
 
+        // 收紧本地套接字文件权限为仅当前用户可读写（0600），防止同机其他用户访问剪贴板桥接
+        _ = Darwin.chmod(path, mode_t(0o600))
+
         // listen
         guard Darwin.listen(fd, 8) == 0 else {
             log.error("listen() failed: \(String(cString: strerror(errno)))")
@@ -123,10 +126,32 @@ final class MCPSocketServer {
         return source
     }
 
+    /// 单个客户端读缓冲上限（16 MB），防止异常报文导致内存无限膨胀
+    nonisolated private static let maxReadBufferBytes = 16 * 1024 * 1024
+
     /// 单个客户端连接的 NDJSON 读缓冲。只在该连接的串行 queue 上访问,
     /// 并发安全由 queue 的串行性保证,故 @unchecked Sendable。
     private final class ClientReadState: @unchecked Sendable {
         var buffer = Data()
+    }
+
+    /// 循环发送缓冲区的全部字节，处理单次 send 未写完或被 EINTR 中断的情况
+    nonisolated private static func sendAll(fd: Int32, data: Data) -> Bool {
+        data.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return true }
+            var offset = 0
+            while offset < rawBuf.count {
+                let sent = Darwin.send(fd, base.advanced(by: offset), rawBuf.count - offset, 0)
+                if sent > 0 {
+                    offset += sent
+                } else if sent < 0 && errno == EINTR {
+                    continue
+                } else {
+                    return false
+                }
+            }
+            return true
+        }
     }
 
     /// 每个 client 一个事件驱动的读取管线:DispatchSourceRead(有数据才回调,零线程
@@ -155,6 +180,12 @@ final class MCPSocketServer {
                 return
             }
             state.buffer.append(buf, count: n)
+            if state.buffer.count > Self.maxReadBufferBytes {
+                log.error("Client buffer exceeded \(Self.maxReadBufferBytes) bytes, closing connection")
+                state.buffer.removeAll(keepingCapacity: false)
+                source.cancel()
+                return
+            }
             // NDJSON: 每行一条 JSON-RPC 消息
             while let nl = state.buffer.firstIndex(of: 0x0A) {
                 let line = state.buffer.subdata(in: 0..<nl)
@@ -197,9 +228,7 @@ final class MCPSocketServer {
         do {
             var data = try JSONEncoder().encode(response)
             data.append(0x0A)
-            data.withUnsafeBytes { buf in
-                _ = Darwin.send(fd, buf.baseAddress, buf.count, 0)
-            }
+            _ = sendAll(fd: fd, data: data)
         } catch {
             log.error("Encode error: \(error.localizedDescription)")
         }

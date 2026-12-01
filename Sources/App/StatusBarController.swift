@@ -218,7 +218,7 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func openTemplateSettings() {
-        AppAction.shared.openSettings?()
+        openSettings(category: .templates)
     }
 
     /// 用系统原生 keyEquivalent 显示快捷键（右对齐、灰色），而不是拼进标题。

@@ -10,6 +10,7 @@ struct CodePreviewView: NSViewRepresentable {
     var fontSize: CGFloat = 13
     /// 快捷面板预览区去掉滚动条槽轨，只留滑块。
     var hidesScrollerTrack: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
@@ -26,18 +27,18 @@ struct CodePreviewView: NSViewRepresentable {
         }
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
-        context.coordinator.lastKey = viewKey(appearance: NSApp.effectiveAppearance.name.rawValue)
-        applyInitialContent(textView, coordinator: context.coordinator)
+        context.coordinator.lastKey = viewKey(isDark: colorScheme == .dark)
+        applyInitialContent(textView, coordinator: context.coordinator, isDark: colorScheme == .dark)
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         let textView = scrollView.documentView as! NSTextView
-        let appearance = NSApp.effectiveAppearance.name.rawValue
-        let key = viewKey(appearance: appearance)
+        let isDark = colorScheme == .dark
+        let key = viewKey(isDark: isDark)
         guard context.coordinator.lastKey != key else { return }
         context.coordinator.lastKey = key
-        applyInitialContent(textView, coordinator: context.coordinator)
+        applyInitialContent(textView, coordinator: context.coordinator, isDark: isDark)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -47,8 +48,8 @@ struct CodePreviewView: NSViewRepresentable {
         var highlightTask: Task<Void, Never>?
     }
 
-    private func viewKey(appearance: String) -> String {
-        "\(code)-\(language?.rawValue ?? "")-\(appearance)-\(deferredHighlightDelayMs ?? -1)-\(maximumHighlightedCharacters ?? -1)-\(fontSize)"
+    private func viewKey(isDark: Bool) -> String {
+        "\(code)-\(language?.rawValue ?? "")-\(isDark)-\(deferredHighlightDelayMs ?? -1)-\(maximumHighlightedCharacters ?? -1)-\(fontSize)"
     }
 
     private func applyingPreviewFont(_ source: NSAttributedString) -> NSAttributedString {
@@ -62,10 +63,9 @@ struct CodePreviewView: NSViewRepresentable {
         return result
     }
 
-    private func applyInitialContent(_ textView: NSTextView, coordinator: Coordinator) {
+    private func applyInitialContent(_ textView: NSTextView, coordinator: Coordinator, isDark: Bool) {
         coordinator.highlightTask?.cancel()
 
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let lang = language ?? CodeDetector.detectLanguage(code) ?? .unknown
         let plainText = SyntaxHighlighter.highlightOffMain(code, language: lang, isDark: isDark)
 

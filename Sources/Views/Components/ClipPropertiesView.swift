@@ -5,6 +5,7 @@ struct ClipPropertiesView: View {
     let item: ClipItem
     var fontSize: CGFloat = 12
     var onLocationTap: ((String) -> Void)?
+    @Environment(\.modelContext) private var modelContext
 
     struct TextStats: Equatable, Sendable {
         let chars: Int
@@ -142,7 +143,7 @@ struct ClipPropertiesView: View {
             Picker("", selection: languageSelection) {
                 Text(L10n.tr("type.text")).tag("_text")
                 Divider()
-                Text("Auto").tag("_auto")
+                Text(L10n.tr("detail.language.auto")).tag("_auto")
                 Divider()
                 ForEach(CodeLanguage.pickerChoices, id: \.self) { lang in
                     Text(lang.displayName).tag(lang.rawValue)
@@ -174,6 +175,7 @@ struct ClipPropertiesView: View {
                     item.contentType = .code
                     item.codeLanguage = newValue
                 }
+                ClipItemStore.saveAndNotifyContent(modelContext)
             }
         )
     }
@@ -183,11 +185,11 @@ struct ClipPropertiesView: View {
         if let raw = item.codeLanguage, let lang = CodeLanguage(rawValue: raw) {
             return lang.displayName
         }
-        // Auto-detected
+        // 自动检测到的语言名称
         if let lang = CodeDetector.detectLanguage(item.content) {
-            return "Auto (\(lang.displayName))"
+            return "\(L10n.tr("detail.language.auto")) (\(lang.displayName))"
         }
-        return "Auto"
+        return L10n.tr("detail.language.auto")
     }
 
     // MARK: - Type Specific

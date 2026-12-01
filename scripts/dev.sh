@@ -30,7 +30,7 @@ restart_app() {
 
   (
     cd "$ROOT_DIR"
-    exec env PASTEMEMO_DEV=1 swift run
+    exec env PASTEMEMO_DEV=1 swift run --build-system native
   ) &
   SWIFT_RUN_PID=$!
 }

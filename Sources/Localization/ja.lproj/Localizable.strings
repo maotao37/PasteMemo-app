@@ -1274,3 +1274,17 @@
 "storage.custom.title" = "期間を指定";
 "storage.custom.from" = "開始";
 "storage.custom.to" = "終了";
+
+"action.newSmartGroup" = "新規スマートグループ…";
+"detail.language.auto" = "自動";
+"inspector.applyReplace" = "この結果で置換";
+"inspector.base64.copy" = "デコード: %@";
+"inspector.json.format" = "JSON を整形";
+"inspector.json.minify" = "JSON を圧縮";
+"inspector.jwt.expires" = "有効期限: %@";
+"inspector.jwt.header" = "ヘッダー";
+"inspector.jwt.inspect" = "JWT を解析";
+"inspector.jwt.payload" = "ペイロード";
+"inspector.timestamp.copyISO" = "ISO 8601 をコピー";
+"inspector.url.clean" = "トラッキング除去";
+"inspector.url.decode" = "URL デコード";

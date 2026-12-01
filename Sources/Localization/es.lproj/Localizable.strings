@@ -1278,3 +1278,17 @@ Usa %@ para pegar uno por uno.";
 "storage.custom.title" = "Rango personalizado";
 "storage.custom.from" = "Desde";
 "storage.custom.to" = "Hasta";
+
+"action.newSmartGroup" = "Nuevo grupo inteligente…";
+"detail.language.auto" = "Automático";
+"inspector.applyReplace" = "Reemplazar contenido";
+"inspector.base64.copy" = "Decodificado: %@";
+"inspector.json.format" = "Formatear JSON";
+"inspector.json.minify" = "Minimizar JSON";
+"inspector.jwt.expires" = "Expira: %@";
+"inspector.jwt.header" = "Encabezado";
+"inspector.jwt.inspect" = "Inspeccionar JWT";
+"inspector.jwt.payload" = "Carga útil";
+"inspector.timestamp.copyISO" = "Copiar ISO 8601";
+"inspector.url.clean" = "Limpiar URL";
+"inspector.url.decode" = "Decodificar URL";

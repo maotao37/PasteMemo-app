@@ -16,14 +16,26 @@ enum L10n {
         ("id", "Bahasa Indonesia"),
     ]
 
+    /// 缓存当前语言对应的资源 Bundle，避免每次调用 L10n.tr 重复遍历文件系统并实例化 Bundle
+    private static var cachedLanguageBundle: (code: String, bundle: Bundle)?
+
     static func tr(_ key: String) -> String {
         let lang = LanguageManager.shared.current
-        guard let path = Bundle.pasteMemoResources.path(forResource: lang, ofType: "lproj")
+        let bundle: Bundle
+        if let cached = cachedLanguageBundle, cached.code == lang {
+            bundle = cached.bundle
+        } else {
+            let resolved: Bundle
+            if let path = Bundle.pasteMemoResources.path(forResource: lang, ofType: "lproj")
                 ?? Bundle.pasteMemoResources.paths(forResourcesOfType: "lproj", inDirectory: nil)
                     .first(where: { $0.lowercased().contains(lang.lowercased()) }),
-              let bundle = Bundle(path: path)
-        else {
-            return NSLocalizedString(key, bundle: .pasteMemoResources, comment: "")
+               let lprojBundle = Bundle(path: path) {
+                resolved = lprojBundle
+            } else {
+                resolved = .pasteMemoResources
+            }
+            cachedLanguageBundle = (lang, resolved)
+            bundle = resolved
         }
         return NSLocalizedString(key, bundle: bundle, comment: "")
     }

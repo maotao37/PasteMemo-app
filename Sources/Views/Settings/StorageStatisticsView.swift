@@ -107,36 +107,35 @@ struct StorageStatisticsView: View {
     }
 
     private func runtimeCard(title: String, value: String, subtext: String, icon: String, tint: Color) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(tint.opacity(0.12))
-                    .frame(width: 36, height: 36)
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(tint)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(value)
-                    .font(.title3.weight(.semibold))
-                    .monospacedDigit()
-                if !subtext.isEmpty {
-                    Text(subtext)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+        GlassCard(padding: 12, cornerRadius: PasteMemoVisualStyle.cardRadius) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(tint.opacity(0.12))
+                        .frame(width: 36, height: 36)
+                    Image(systemName: icon)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(tint)
                 }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(value)
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                    if !subtext.isEmpty {
+                        Text(subtext)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PasteMemoVisualStyle.subtleFill, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(PasteMemoVisualStyle.subtleStroke))
     }
 
     // MARK: - 存储目录占用明细
@@ -151,24 +150,24 @@ struct StorageStatisticsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            VStack(spacing: 0) {
-                if snapshot.directoryItems.isEmpty {
-                    Text(L10n.tr("stats.noData"))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 80)
-                } else {
-                    ForEach(Array(snapshot.directoryItems.enumerated()), id: \.element.id) { index, item in
-                        directoryRow(item)
-                        if index < snapshot.directoryItems.count - 1 {
-                            Divider()
-                                .padding(.horizontal, 12)
+            GlassCard(padding: 0, cornerRadius: PasteMemoVisualStyle.cardRadius) {
+                VStack(spacing: 0) {
+                    if snapshot.directoryItems.isEmpty {
+                        Text(L10n.tr("stats.noData"))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 80)
+                    } else {
+                        ForEach(Array(snapshot.directoryItems.enumerated()), id: \.element.id) { index, item in
+                            directoryRow(item)
+                            if index < snapshot.directoryItems.count - 1 {
+                                Divider()
+                                    .padding(.horizontal, 12)
+                            }
                         }
                     }
                 }
             }
-            .background(PasteMemoVisualStyle.subtleFill, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(PasteMemoVisualStyle.subtleStroke))
         }
     }
 
@@ -376,7 +375,7 @@ struct StorageStatisticsView: View {
             }.value
 
             async let metricsSnapshot = Task.detached(priority: .utility) {
-                ProcessMetricsService.current()
+                ProcessMetricsService.current(includeDiskRefresh: true)
             }.value
 
             let (storage, metrics) = await (storageSnapshot, metricsSnapshot)

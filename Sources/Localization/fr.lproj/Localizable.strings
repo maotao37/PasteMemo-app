@@ -1278,3 +1278,17 @@ Utilisez %@ pour coller un par un.";
 "storage.custom.title" = "Période personnalisée";
 "storage.custom.from" = "Du";
 "storage.custom.to" = "Au";
+
+"action.newSmartGroup" = "Nouveau groupe intelligent…";
+"detail.language.auto" = "Auto";
+"inspector.applyReplace" = "Remplacer le contenu";
+"inspector.base64.copy" = "Décodé : %@";
+"inspector.json.format" = "Formater JSON";
+"inspector.json.minify" = "Minifier JSON";
+"inspector.jwt.expires" = "Expire : %@";
+"inspector.jwt.header" = "En-tête";
+"inspector.jwt.inspect" = "Inspecter JWT";
+"inspector.jwt.payload" = "Charge utile";
+"inspector.timestamp.copyISO" = "Copier ISO 8601";
+"inspector.url.clean" = "Nettoyer l’URL";
+"inspector.url.decode" = "Décoder l’URL";

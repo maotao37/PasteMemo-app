@@ -32,14 +32,14 @@ struct ClipRow: View {
                         thumbnail
                             .frame(width: thumbSize, height: thumbSize)
                             .background(
-                                typeColors.color(for: item.contentType).opacity(0.10),
-                                in: RoundedRectangle(cornerRadius: 7.5)
+                                typeColors.color(for: item.contentType).opacity(0.11),
+                                in: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.thumbRadius, style: .continuous)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 7.5)
+                                RoundedRectangle(cornerRadius: PasteMemoVisualStyle.thumbRadius, style: .continuous)
                                     .strokeBorder(
-                                        typeColors.color(for: item.contentType).opacity(0.58),
-                                        lineWidth: 0.75
+                                        typeColors.color(for: item.contentType).opacity(0.24),
+                                        lineWidth: 0.65
                                     )
                             )
                             .overlay(alignment: .bottomTrailing) {
@@ -64,6 +64,12 @@ struct ClipRow: View {
                             .font(.system(size: 13, weight: .regular))
                             .lineLimit(1)
 
+                        if item.isFavorite {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 9))
+                                .foregroundStyle(PasteMemoVisualStyle.favorite)
+                        }
+
                         if ocrEnabled, item.matchesOCROnly(searchText: searchText) {
                             ocrBadge
                         }
@@ -77,6 +83,12 @@ struct ClipRow: View {
                                 .font(.system(size: 13, weight: .regular))
                                 .foregroundStyle(Color.primary)
                                 .lineLimit(1)
+
+                            if item.isFavorite {
+                                Image(systemName: "star.fill")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(PasteMemoVisualStyle.favorite)
+                            }
 
                             if ocrEnabled, item.matchesOCROnly(searchText: searchText) {
                                 ocrBadge

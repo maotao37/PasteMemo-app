@@ -6,13 +6,13 @@ dev:
 	bash ./scripts/dev.sh
 
 build:
-	swift build
+	swift build --build-system native
 
 run:
-	swift run
+	swift run --build-system native
 
 test:
-	swift test
+	swift test --build-system native
 
 check:
 	bash ./scripts/check.sh --all

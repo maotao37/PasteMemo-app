@@ -22,7 +22,7 @@ struct QuickTemplateMenuContent: View {
             Divider()
         }
         Button(L10n.tr("template.manage")) {
-            AppAction.shared.openSettings?()
+            openSettings(category: .templates)
         }
     }
 }

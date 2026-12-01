@@ -6,6 +6,7 @@ import SwiftUI
 struct RelayRow: View {
     let item: RelayItem
     let previewRule: AutomationRule?
+    var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)?
     var onSplit: (() -> Void)?
 
@@ -108,6 +109,15 @@ struct RelayRow: View {
     @ViewBuilder private var trailingColumn: some View {
         if isHovering {
             HStack(spacing: 6) {
+                if !item.isImage, !item.isFile {
+                    Button { onEdit?() } label: {
+                        Image(systemName: "pencil").font(.system(size: 11))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help(L10n.tr("relay.editItem"))
+                    .accessibilityLabel(L10n.tr("relay.editItem"))
+                }
                 if !item.isImage, !item.isFile, item.content.count > 1 {
                     Button { onSplit?() } label: {
                         Image(systemName: "scissors").font(.system(size: 11))

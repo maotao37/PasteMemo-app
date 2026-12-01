@@ -106,7 +106,7 @@ func showOnboardingWindow() {
     WindowManager.shared.show(
         id: "onboarding",
         title: L10n.tr("onboarding.welcome.title"),
-        size: NSSize(width: 480, height: 380),
+        size: NSSize(width: 480, height: 420),
         floating: false,
         content: { OnboardingView() },
         onClose: { HotkeyManager.shared.register() }

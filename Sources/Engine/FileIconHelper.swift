@@ -208,49 +208,9 @@ private let FILE_ICON_CACHE_LIMIT = 512
     return icon
 }
 
-/// Parse hex/rgb color string to NSColor
+/// 解析十六进制/RGB/HSL 颜色字符串为 NSColor（统一复用 ColorConverter 校验规则）
 func parseColor(_ text: String) -> NSColor? {
-    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-
-    // #RGB or #RRGGBB or #RRGGBBAA
-    if t.hasPrefix("#") {
-        let hex = String(t.dropFirst())
-        var rgb: UInt64 = 0
-        Scanner(string: hex).scanHexInt64(&rgb)
-
-        switch hex.count {
-        case 3:
-            let r = CGFloat((rgb >> 8) & 0xF) / 15
-            let g = CGFloat((rgb >> 4) & 0xF) / 15
-            let b = CGFloat(rgb & 0xF) / 15
-            return NSColor(red: r, green: g, blue: b, alpha: 1)
-        case 6:
-            let r = CGFloat((rgb >> 16) & 0xFF) / 255
-            let g = CGFloat((rgb >> 8) & 0xFF) / 255
-            let b = CGFloat(rgb & 0xFF) / 255
-            return NSColor(red: r, green: g, blue: b, alpha: 1)
-        case 8:
-            let r = CGFloat((rgb >> 24) & 0xFF) / 255
-            let g = CGFloat((rgb >> 16) & 0xFF) / 255
-            let b = CGFloat((rgb >> 8) & 0xFF) / 255
-            let a = CGFloat(rgb & 0xFF) / 255
-            return NSColor(red: r, green: g, blue: b, alpha: a)
-        default: return nil
-        }
-    }
-
-    // rgb(r,g,b) / rgba(r,g,b,a)
-    if t.hasPrefix("rgb") {
-        let nums = t.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
-            .compactMap { Double($0) }
-        guard nums.count >= 3 else { return nil }
-        return NSColor(
-            red: nums[0] / 255, green: nums[1] / 255, blue: nums[2] / 255,
-            alpha: nums.count >= 4 ? nums[3] : 1
-        )
-    }
-
-    return nil
+    ColorConverter.parse(text)?.nsColor
 }
 
 @MainActor private var appIconCache: [String: NSImage] = [:]
@@ -308,6 +268,23 @@ private func bundleId(for appName: String) -> String {
     return mapping[appName] ?? ""
 }
 
+/// 线程安全的应用名称索引缓存，避免非隔离查找路径触发 Swift 6 并发隔离错误且减少目录遍历开销
+private final class LocalizedAppDirectoryCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String: URL]?
+
+    func url(for name: String, builder: () -> [String: URL]) -> URL? {
+        lock.lock()
+        defer { lock.unlock() }
+        if storage == nil {
+            storage = builder()
+        }
+        return storage?[name]
+    }
+}
+
+private let localizedAppDirectoryCache = LocalizedAppDirectoryCache()
+
 private func findAppByName(_ name: String) -> URL? {
     let fm = FileManager.default
     let dirs = ["/Applications", "/System/Applications", NSHomeDirectory() + "/Applications"]
@@ -315,18 +292,23 @@ private func findAppByName(_ name: String) -> URL? {
         let directURL = URL(fileURLWithPath: dir).appendingPathComponent("\(name).app")
         if fm.fileExists(atPath: directURL.path) { return directURL }
     }
-    // Fallback: match by localized display name (e.g. "自动操作" → "Automator.app")
-    for dir in dirs {
-        guard let contents = try? fm.contentsOfDirectory(atPath: dir) else { continue }
-        for item in contents where item.hasSuffix(".app") {
-            let appPath = (dir as NSString).appendingPathComponent(item)
-            let appURL = URL(fileURLWithPath: appPath)
-            if localizedAppName(at: appURL) == name { return appURL }
-        }
+    if let running = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == name })?.bundleURL {
+        return running
     }
-    return NSWorkspace.shared.runningApplications
-        .first { $0.localizedName == name }
-        .flatMap { $0.bundleURL }
+    // 仅在首次需要按本地化显示名称回查时构建一次目录索引
+    return localizedAppDirectoryCache.url(for: name) {
+        var index: [String: URL] = [:]
+        for dir in dirs {
+            guard let contents = try? fm.contentsOfDirectory(atPath: dir) else { continue }
+            for item in contents where item.hasSuffix(".app") {
+                let appURL = URL(fileURLWithPath: (dir as NSString).appendingPathComponent(item))
+                if let locName = localizedAppName(at: appURL), index[locName] == nil {
+                    index[locName] = appURL
+                }
+            }
+        }
+        return index
+    }
 }
 
 /// Resolve localized app name from bundle (reads CFBundleDisplayName / CFBundleName from localized InfoPlist.strings)

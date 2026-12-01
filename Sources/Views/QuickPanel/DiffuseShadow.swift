@@ -52,13 +52,14 @@ private final class DiffuseShadowView: NSView {
         super.init(frame: NSRect(origin: .zero, size: size))
         wantsLayer = true
         let hostRect = bounds.insetBy(dx: DiffuseShadow.pad, dy: DiffuseShadow.pad)
-        let hostPath = CGPath(roundedRect: hostRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+        // 使用连续曲率路径生成阴影轮廓，与宿主面板的 .continuous 圆角精确吻合
+        let hostPath = NSBezierPath(roundedRect: hostRect, xRadius: cornerRadius, yRadius: cornerRadius).cgPath
 
         diffuse.frame = bounds
         diffuse.shadowPath = hostPath
         diffuse.shadowColor = NSColor.black.cgColor
-        diffuse.shadowRadius = 22
-        diffuse.shadowOffset = CGSize(width: 0, height: -8)
+        diffuse.shadowRadius = 20
+        diffuse.shadowOffset = CGSize(width: 0, height: -6)
         let hole = CAShapeLayer()
         hole.frame = bounds
         let maskPath = CGMutablePath()
@@ -73,7 +74,11 @@ private final class DiffuseShadowView: NSView {
         let lineWidth: CGFloat = 0.5
         let lineRect = hostRect.insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
         contactLine.frame = bounds
-        contactLine.path = CGPath(roundedRect: lineRect, cornerWidth: cornerRadius + lineWidth / 2, cornerHeight: cornerRadius + lineWidth / 2, transform: nil)
+        contactLine.path = NSBezierPath(
+            roundedRect: lineRect,
+            xRadius: cornerRadius + lineWidth / 2,
+            yRadius: cornerRadius + lineWidth / 2
+        ).cgPath
         contactLine.fillColor = nil
         contactLine.strokeColor = NSColor.black.withAlphaComponent(0.9).cgColor
         contactLine.lineWidth = lineWidth
@@ -91,7 +96,8 @@ private final class DiffuseShadowView: NSView {
 
     private func applyAppearance() {
         let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        diffuse.shadowOpacity = isDark ? 0.52 : 0.36
+        // 克制干净的散射强度：浅色外观不过分脏灰，深色保持柔和悬浮感
+        diffuse.shadowOpacity = isDark ? 0.44 : 0.24
         contactLine.isHidden = !(isDark && contactLineInDark)
     }
 }

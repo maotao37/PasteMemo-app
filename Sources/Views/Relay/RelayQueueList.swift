@@ -53,6 +53,7 @@ struct RelayQueueList: View {
                         RelayRow(
                             item: item,
                             previewRule: previewRule,
+                            onEdit: (!item.isImage && !item.isFile) ? { editItem(at: index, item: item) } : nil,
                             onDelete: { manager.deleteItem(at: index) },
                             onSplit: { splitTargetIndex = index }
                         )
@@ -74,6 +75,11 @@ struct RelayQueueList: View {
                             if item.state != .current {
                                 Button(L10n.tr("relay.setCurrent")) {
                                     manager.jumpTo(index: index)
+                                }
+                            }
+                            if !item.isImage, !item.isFile {
+                                Button(L10n.tr("relay.editItem")) {
+                                    editItem(at: index, item: item)
                                 }
                             }
                             if item.content.count > 1 {
@@ -120,5 +126,15 @@ struct RelayQueueList: View {
             .background(Color.primary.opacity(0.06), in: Capsule())
         }
         .buttonStyle(.plain)
+    }
+
+    private func editItem(at index: Int, item: RelayItem) {
+        RelayEditPanel.show(
+            content: item.content,
+            onSave: { updated in
+                manager.updateItem(at: index, content: updated)
+            },
+            onCancel: {}
+        )
     }
 }

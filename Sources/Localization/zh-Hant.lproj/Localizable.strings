@@ -1233,3 +1233,17 @@
 "storage.custom.title" = "自訂時間";
 "storage.custom.from" = "開始";
 "storage.custom.to" = "結束";
+
+"action.newSmartGroup" = "新增智慧分組…";
+"detail.language.auto" = "自動偵測";
+"inspector.applyReplace" = "替換為此結果";
+"inspector.base64.copy" = "解碼: %@";
+"inspector.json.format" = "格式化 JSON";
+"inspector.json.minify" = "壓縮 JSON";
+"inspector.jwt.expires" = "過期時間: %@";
+"inspector.jwt.header" = "標頭 (Header)";
+"inspector.jwt.inspect" = "檢視 JWT";
+"inspector.jwt.payload" = "負載 (Payload)";
+"inspector.timestamp.copyISO" = "複製 ISO 8601";
+"inspector.url.clean" = "移除追蹤參數";
+"inspector.url.decode" = "URL 解碼";

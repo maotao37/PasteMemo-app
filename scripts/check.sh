@@ -50,7 +50,7 @@ run_swift_eval() {
 run_swift_build() {
   HOME="$TEMP_HOME_DIR" \
   CLANG_MODULE_CACHE_PATH="$MODULE_CACHE_DIR" \
-  swift build --disable-sandbox "$@"
+  swift build --build-system native --disable-sandbox "$@"
 }
 
 collect_files() {

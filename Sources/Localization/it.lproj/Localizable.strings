@@ -1238,3 +1238,17 @@ Usa %@ per incollare uno per uno.";
 "storage.custom.title" = "Intervallo personalizzato";
 "storage.custom.from" = "Dal";
 "storage.custom.to" = "Al";
+
+"action.newSmartGroup" = "Nuovo gruppo smart…";
+"detail.language.auto" = "Automatico";
+"inspector.applyReplace" = "Sostituisci contenuto";
+"inspector.base64.copy" = "Decodificato: %@";
+"inspector.json.format" = "Formatta JSON";
+"inspector.json.minify" = "Comprimi JSON";
+"inspector.jwt.expires" = "Scade: %@";
+"inspector.jwt.header" = "Intestazione";
+"inspector.jwt.inspect" = "Ispeziona JWT";
+"inspector.jwt.payload" = "Payload";
+"inspector.timestamp.copyISO" = "Copia ISO 8601";
+"inspector.url.clean" = "Pulisci URL";
+"inspector.url.decode" = "Decodifica URL";

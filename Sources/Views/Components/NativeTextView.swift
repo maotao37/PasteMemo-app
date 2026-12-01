@@ -26,6 +26,7 @@ struct NativeTextView: NSViewRepresentable {
     var hidesScrollerTrack: Bool = false
     var onTextChange: ((String) -> Void)?
     var onEscape: (() -> Void)?
+    @Environment(\.colorScheme) private var colorScheme
 
     /// Skip the highlight scan for very large content to keep typing responsive.
     /// 200K chars ≈ a 200 KB plain-text clip; above this the per-keystroke scan
@@ -165,7 +166,13 @@ struct NativeTextView: NSViewRepresentable {
         let currentWidth = textView.textContainer?.size.width ?? 0
         let widthChanged = abs(currentWidth - context.coordinator.lastLayoutWidth) > 1
         let dataChanged = rtfData != context.coordinator.lastRichTextData
-        guard dataChanged || widthChanged else { return }
+        let currentIsDark = colorScheme == .dark
+        let appearanceChanged = context.coordinator.lastIsDark != currentIsDark
+        guard dataChanged || widthChanged || appearanceChanged else { return }
+        if appearanceChanged, let id = itemID {
+            RichTextCache.shared.invalidate(itemID: id)
+        }
+        context.coordinator.lastIsDark = currentIsDark
 
         // Serve from cache instantly if we've decoded the same (itemID, data, width) combo recently.
         if let id = itemID,
@@ -197,7 +204,7 @@ struct NativeTextView: NSViewRepresentable {
         let widthLocal = currentWidth
         let coordinator = context.coordinator
         let token = coordinator.beginDecodeToken()
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let isDark = currentIsDark
         Task { @MainActor in
             // NSAttributedString isn't Sendable in Swift 6, but we're only ever moving the
             // reference from one detached decode task to this single MainActor consumer — wrap
@@ -389,6 +396,7 @@ struct NativeTextView: NSViewRepresentable {
         var lastLayoutWidth: CGFloat = 0
         var lastSearchText: String = ""
         var lastFontSize: CGFloat = 0
+        var lastIsDark: Bool? = nil
         private var decodeToken: Int = 0
         private var highlightTask: Task<Void, Never>?
 

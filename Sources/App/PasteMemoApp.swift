@@ -444,34 +444,47 @@ struct PasteMemoApp: App {
         // search is acceptable: substring search across megabytes of base64 is
         // not useful, and the row itself remains fully addressable by metadata.
         // Drop & recreate so existing stores pick up the guard.
-        guard db.execute("DROP TRIGGER IF EXISTS clip_fts_insert") else { return logDDLFailure(db, "ensureFTS") }
-        guard db.execute("DROP TRIGGER IF EXISTS clip_fts_update") else { return logDDLFailure(db, "ensureFTS") }
-        guard db.execute("""
-            CREATE TRIGGER clip_fts_insert AFTER INSERT ON ZCLIPITEM
-            WHEN COALESCE(length(NEW.ZCONTENT), 0) <= 262144
-            BEGIN
-                INSERT INTO clip_fts(itemID, content, displayTitle, linkTitle, ocrText)
-                VALUES (NEW.ZITEMID, COALESCE(NEW.ZCONTENT, ''), COALESCE(NEW.ZDISPLAYTITLE, ''), COALESCE(NEW.ZLINKTITLE, ''), COALESCE(NEW.ZOCRTEXT, ''));
-            END
-        """) else { return logDDLFailure(db, "ensureFTS") }
-        guard db.execute("""
-            CREATE TRIGGER IF NOT EXISTS clip_fts_delete AFTER DELETE ON ZCLIPITEM BEGIN
-                DELETE FROM clip_fts WHERE itemID = OLD.ZITEMID;
-            END
-        """) else { return logDDLFailure(db, "ensureFTS") }
-        // The DELETE runs unconditionally so a row that grew past the size guard
-        // gets removed from FTS even when the new content can't be re-indexed.
-        // The INSERT uses a `WHERE` selector instead of a trigger-level `WHEN`
-        // so the same trigger can both clean up and (when small enough) re-add.
-        guard db.execute("""
-            CREATE TRIGGER clip_fts_update AFTER UPDATE OF ZCONTENT, ZDISPLAYTITLE, ZLINKTITLE, ZOCRTEXT ON ZCLIPITEM
-            BEGIN
-                DELETE FROM clip_fts WHERE itemID = OLD.ZITEMID;
-                INSERT INTO clip_fts(itemID, content, displayTitle, linkTitle, ocrText)
-                SELECT NEW.ZITEMID, COALESCE(NEW.ZCONTENT, ''), COALESCE(NEW.ZDISPLAYTITLE, ''), COALESCE(NEW.ZLINKTITLE, ''), COALESCE(NEW.ZOCRTEXT, '')
-                WHERE COALESCE(length(NEW.ZCONTENT), 0) <= 262144;
-            END
-        """) else { return logDDLFailure(db, "ensureFTS") }
+        // 仅在触发器缺失或尚未包含长度守卫时重建，避免每次冷启动都开启写事务修改 schema
+        let insertTriggerSQL = db.queryStrings(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='clip_fts_insert'"
+        ).first ?? ""
+        let updateTriggerSQL = db.queryStrings(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name='clip_fts_update'"
+        ).first ?? ""
+        let triggersUpToDate = insertTriggerSQL.contains("262144") && updateTriggerSQL.contains("262144")
+
+        if !triggersUpToDate {
+            guard db.execute("DROP TRIGGER IF EXISTS clip_fts_insert") else { return logDDLFailure(db, "ensureFTS") }
+            guard db.execute("DROP TRIGGER IF EXISTS clip_fts_update") else { return logDDLFailure(db, "ensureFTS") }
+            guard db.execute("""
+                CREATE TRIGGER clip_fts_insert AFTER INSERT ON ZCLIPITEM
+                WHEN COALESCE(length(NEW.ZCONTENT), 0) <= 262144
+                BEGIN
+                    INSERT INTO clip_fts(itemID, content, displayTitle, linkTitle, ocrText)
+                    VALUES (NEW.ZITEMID, COALESCE(NEW.ZCONTENT, ''), COALESCE(NEW.ZDISPLAYTITLE, ''), COALESCE(NEW.ZLINKTITLE, ''), COALESCE(NEW.ZOCRTEXT, ''));
+                END
+            """) else { return logDDLFailure(db, "ensureFTS") }
+            guard db.execute("""
+                CREATE TRIGGER IF NOT EXISTS clip_fts_delete AFTER DELETE ON ZCLIPITEM BEGIN
+                    DELETE FROM clip_fts WHERE itemID = OLD.ZITEMID;
+                END
+            """) else { return logDDLFailure(db, "ensureFTS") }
+            guard db.execute("""
+                CREATE TRIGGER clip_fts_update AFTER UPDATE OF ZCONTENT, ZDISPLAYTITLE, ZLINKTITLE, ZOCRTEXT ON ZCLIPITEM
+                BEGIN
+                    DELETE FROM clip_fts WHERE itemID = OLD.ZITEMID;
+                    INSERT INTO clip_fts(itemID, content, displayTitle, linkTitle, ocrText)
+                    SELECT NEW.ZITEMID, COALESCE(NEW.ZCONTENT, ''), COALESCE(NEW.ZDISPLAYTITLE, ''), COALESCE(NEW.ZLINKTITLE, ''), COALESCE(NEW.ZOCRTEXT, '')
+                    WHERE COALESCE(length(NEW.ZCONTENT), 0) <= 262144;
+                END
+            """) else { return logDDLFailure(db, "ensureFTS") }
+        } else {
+            guard db.execute("""
+                CREATE TRIGGER IF NOT EXISTS clip_fts_delete AFTER DELETE ON ZCLIPITEM BEGIN
+                    DELETE FROM clip_fts WHERE itemID = OLD.ZITEMID;
+                END
+            """) else { return logDDLFailure(db, "ensureFTS") }
+        }
 
         // Populate FTS from existing data if empty. Mirror the trigger guard
         // so a one-time backfill doesn't choke on legacy rows that pre-date

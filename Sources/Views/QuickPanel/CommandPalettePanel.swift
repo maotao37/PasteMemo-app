@@ -90,6 +90,7 @@ final class CommandPalettePanel {
         // 会露出尖角。按卡片圆角把宿主视图裁掉，主面板的 glassHost 就是这么做的。
         hosting.wantsLayer = true
         hosting.layer?.cornerRadius = Self.cornerRadius
+        hosting.layer?.cornerCurve = .continuous
         hosting.layer?.masksToBounds = true
 
         let frame = frameFor(size: contentSize, rowOnScreen: rowOnScreen, listOnScreen: listOnScreen, parentFrame: parent.frame)

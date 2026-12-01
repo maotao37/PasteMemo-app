@@ -1221,3 +1221,17 @@
 "storage.custom.title" = "自定义时间";
 "storage.custom.from" = "开始";
 "storage.custom.to" = "结束";
+
+"action.newSmartGroup" = "新建智能分组…";
+"detail.language.auto" = "自动识别";
+"inspector.applyReplace" = "替换为该结果";
+"inspector.base64.copy" = "解码: %@";
+"inspector.json.format" = "格式化 JSON";
+"inspector.json.minify" = "压缩 JSON";
+"inspector.jwt.expires" = "过期时间: %@";
+"inspector.jwt.header" = "头部 (Header)";
+"inspector.jwt.inspect" = "解析 JWT";
+"inspector.jwt.payload" = "载荷 (Payload)";
+"inspector.timestamp.copyISO" = "复制 ISO 8601";
+"inspector.url.clean" = "去除追踪参数";
+"inspector.url.decode" = "URL 解码";
