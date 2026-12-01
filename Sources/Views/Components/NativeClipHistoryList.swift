@@ -581,7 +581,9 @@ private final class NativeClipHistoryTableView: NSTableView {
         let point = convert(event.locationInWindow, from: nil)
         let clickedRow = row(at: point)
         guard clickedRow >= 0 else { return nil }
-        return MainActor.assumeIsolated { menuForRow?(clickedRow) }
+        // menu(for:) 是 NSTableView 的 MainActor 隔离方法，已处于主线程，直接调用即可；
+        // 不能包在 MainActor.assumeIsolated 里：它要求返回值 Sendable，而 macOS 27 SDK 的 NSMenu 不是。
+        return menuForRow?(clickedRow)
     }
 
     override func viewDidMoveToWindow() {

@@ -46,7 +46,8 @@ public enum ProcessMetricsService {
     /// 磁盘占用缓存有效期（秒），避免高频轮询反复递归遍历目录
     private static let diskCacheTTL: TimeInterval = 30.0
     private static let diskCacheLock = NSLock()
-    private static var cachedDiskUsage: (timestamp: Date, result: (appBytes: Int64, freeBytes: Int64, totalBytes: Int64))?
+    /// 读写均在 diskCacheLock 内进行；Swift 6 识别不了锁保护，需显式关闭并发检查
+    nonisolated(unsafe) private static var cachedDiskUsage: (timestamp: Date, result: (appBytes: Int64, freeBytes: Int64, totalBytes: Int64))?
 
     /// 获取当前进程各项资源指标的实时快照
     public static func current(includeDiskRefresh: Bool = false) -> ProcessMetricsSnapshot {
