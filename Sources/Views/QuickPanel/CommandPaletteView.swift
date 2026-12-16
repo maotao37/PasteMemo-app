@@ -32,7 +32,8 @@ enum CommandAction: Hashable {
     case showInFinder
     case copy
     case addToRelay
-    case splitAndRelay
+    /// Opens the split page (quick panel) / split window (main window) — see `ClipSplit`.
+    case split
     case pin(isPinned: Bool)
     /// 收藏 / 取消收藏条目（对应主窗口收藏栏与 `is:favorite` 筛选）
     case favorite(isFavorite: Bool)
@@ -62,7 +63,7 @@ enum CommandAction: Hashable {
         case .showInFinder: "folder"
         case .copy: "doc.on.doc"
         case .addToRelay: "arrow.right.arrow.left"
-        case .splitAndRelay: "scissors"
+        case .split: "scissors"
         case .pin(let pinned): pinned ? "pin.slash" : "pin"
         case .favorite(let favorite): favorite ? "star.slash" : "star"
         case .toggleSensitive(let sensitive): sensitive ? "lock.open" : "lock.shield"
@@ -89,7 +90,7 @@ enum CommandAction: Hashable {
         case .showInFinder: L10n.tr("cmd.showInFinder")
         case .copy: L10n.tr("cmd.copy")
         case .addToRelay: L10n.tr("relay.addToQueue")
-        case .splitAndRelay: L10n.tr("relay.splitAndRelay")
+        case .split: L10n.tr("action.split")
         case .pin(let pinned): pinned ? L10n.tr("action.unpin") : L10n.tr("action.pin")
         case .favorite(let favorite): favorite ? L10n.tr("action.unfavorite") : L10n.tr("action.favorite")
         case .toggleSensitive(let sensitive): sensitive ? L10n.tr("sensitive.unmarkSensitive") : L10n.tr("sensitive.markSensitive")
@@ -114,7 +115,7 @@ enum CommandAction: Hashable {
         case .showInFinder: "O"
         case .copy: "C"
         case .addToRelay: "R"
-        case .splitAndRelay: "S"
+        case .split: "S"
         case .pin: "T"
         case .favorite: "F"
         case .toggleSensitive: "H" // hide；`E` 让给了编辑
@@ -139,7 +140,7 @@ enum CommandAction: Hashable {
         case .showInFinder: 31 // O
         case .copy: 8        // C
         case .addToRelay: 15 // R
-        case .splitAndRelay: 1 // S
+        case .split: 1 // S
         case .pin: 17        // T
         case .favorite: 3    // F
         case .toggleSensitive: 4  // H
@@ -165,8 +166,8 @@ enum CommandAction: Hashable {
         case .paste, .pasteAndDestroy, .cmdEnter, .copyColorFormat: 0
         case .openLink, .pasteEntityCode,
              .retryOCR, .pasteOCR, .openInPreview, .showInFinder: 1
-        case .copy, .addToRelay, .splitAndRelay: 2
-        case .edit, .pin, .favorite, .toggleSensitive, .merge, .delete: 3
+        case .copy, .addToRelay: 2
+        case .edit, .split, .pin, .favorite, .toggleSensitive, .merge, .delete: 3
         case .runRule: 4
         }
     }
@@ -233,6 +234,8 @@ struct CommandPaletteContent: View {
     var preservedGroupNames: Set<String> = []
     /// 放出「编辑」一行。只有快捷面板传 true——主窗口详情区自带编辑按钮。
     var canEdit: Bool = false
+    /// 放出「拆分」一行。快捷面板置顶时传 false：面板拿不到键盘，拆分页没法操作。
+    var canSplit: Bool = true
     let onAction: (CommandAction) -> Void
     let onDismiss: () -> Void
     /// true：不自带宽度和背景，交给外部容器（快捷面板右下角的玻璃浮层）。
@@ -241,6 +244,13 @@ struct CommandPaletteContent: View {
     var embedded: Bool = false
 
     @State private var selectedIndex = 0
+    /// The latest selection change came from the mouse: the list must not scroll under it
+    /// (it used to centre the hovered row, which slid another row under the pointer, which
+    /// took the selection, which scrolled again — rows mid-list were nearly unclickable).
+    @State private var selectionFromHover = false
+    /// Where the pointer was when the keyboard last moved the selection. A row that scrolls
+    /// under a still pointer reports a hover too; only a pointer that moved means "this one".
+    @State private var pointerAtKeyboardMove: CGPoint?
     @State private var keyMonitor: Any?
     @State private var flagsMonitor: Any?
     @State private var isOptionPressed = false
@@ -352,14 +362,14 @@ struct CommandPaletteContent: View {
         }
         list.append(.copy)
         list.append(.addToRelay)
-        if !isMultiSelected, let item, !item.content.isEmpty {
-            list.append(.splitAndRelay)
-        }
         let isPinned = isMultiSelected ? false : (item?.isPinned ?? false)
         let isFavorite = isMultiSelected ? false : (item?.isFavorite ?? false)
         let isSensitive = isMultiSelected ? false : (item?.isSensitive ?? false)
         if canEdit, !isMultiSelected, item?.isEditableText == true {
             list.append(.edit)
+        }
+        if canSplit, !isMultiSelected, let item, ClipSplit.canSplit(item) {
+            list.append(.split)
         }
         list.append(.pin(isPinned: isPinned))
         list.append(.favorite(isFavorite: isFavorite))
@@ -409,8 +419,13 @@ struct CommandPaletteContent: View {
                     rowsStack.padding(8)
                 }
                 .onChange(of: selectedIndex) { _, newValue in
+                    if selectionFromHover {
+                        selectionFromHover = false
+                        return
+                    }
+                    // Just enough to bring the row into view, like a native list.
                     withAnimation(.easeOut(duration: 0.12)) {
-                        proxy.scrollTo(newValue, anchor: .center)
+                        proxy.scrollTo(newValue)
                     }
                 }
             }
@@ -442,7 +457,7 @@ struct CommandPaletteContent: View {
                 }
                 commandRow(action: action, isSelected: selectedIndex == index, index: index)
                     .onTapGesture { execute(action) }
-                    .onHover { if $0 { selectedIndex = index } }
+                    .onHover { if $0 { hoverSelect(index) } }
                     // scrollTo 的锚点
                     .id(index)
             }
@@ -528,6 +543,22 @@ struct CommandPaletteContent: View {
         onDismiss()
     }
 
+    private func hoverSelect(_ index: Int) {
+        let pointer = NSEvent.mouseLocation
+        if let still = pointerAtKeyboardMove, still == pointer { return }
+        pointerAtKeyboardMove = nil
+        guard selectedIndex != index else { return }
+        selectionFromHover = true
+        selectedIndex = index
+    }
+
+    /// ↑↓ / ⌃P ⌃N, wrapping at both ends.
+    private func moveSelection(by delta: Int) {
+        guard !actions.isEmpty else { return }
+        pointerAtKeyboardMove = NSEvent.mouseLocation
+        selectedIndex = (selectedIndex + delta + actions.count) % actions.count
+    }
+
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let code = Int(event.keyCode)
@@ -540,21 +571,13 @@ struct CommandPaletteContent: View {
             case 40 where event.modifierFlags.contains(.command): dismiss(); return nil // Cmd+K
             case 13 where event.modifierFlags.contains(.command): dismiss(); return nil // Cmd+W
             case 126: // Up
-                guard !actions.isEmpty else { return nil }
-                selectedIndex = selectedIndex > 0 ? selectedIndex - 1 : actions.count - 1
-                return nil
+                moveSelection(by: -1); return nil
             case 125: // Down
-                guard !actions.isEmpty else { return nil }
-                selectedIndex = selectedIndex < actions.count - 1 ? selectedIndex + 1 : 0
-                return nil
+                moveSelection(by: 1); return nil
             case 35 where hasControl: // Ctrl+P（单键 P 留给默认分支匹配动作快捷键）
-                guard !actions.isEmpty else { return nil }
-                selectedIndex = selectedIndex > 0 ? selectedIndex - 1 : actions.count - 1
-                return nil
+                moveSelection(by: -1); return nil
             case 45 where hasControl: // Ctrl+N
-                guard !actions.isEmpty else { return nil }
-                selectedIndex = selectedIndex < actions.count - 1 ? selectedIndex + 1 : 0
-                return nil
+                moveSelection(by: 1); return nil
             case 36: // Enter
                 guard selectedIndex >= 0, selectedIndex < actions.count else { return nil }
                 execute(actions[selectedIndex])

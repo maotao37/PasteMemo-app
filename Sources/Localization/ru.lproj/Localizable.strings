@@ -83,7 +83,7 @@
 "settings.general" = "Основные";
 "settings.nav.back" = "Назад";
 "settings.nav.forward" = "Вперёд";
-"settings.update" = "Обновление";
+"settings.update" = "Обновление ПО";
 "settings.about" = "О программе";
 "settings.appearance" = "Внешний вид";
 "settings.typeColors" = "Content Type Colors";
@@ -153,6 +153,30 @@
 "settings.quickPanelPosition.menuBarIcon" = "Значок в строке меню";
 "settings.quickPanelPosition.windowCenter" = "Центр активного окна";
 "settings.quickPanelPosition.screenCenter" = "Центр экрана";
+"settings.quickPanelPresentation" = "Стиль быстрой панели";
+"settings.quickPanelPresentation.window" = "Окно";
+"settings.quickPanelPresentation.shelf" = "Полоса у края";
+"settings.quickPanelShelfEdge" = "Положение полосы у края";
+"settings.quickPanelShelfEdge.auto" = "Подальше от ввода";
+"settings.quickPanelShelfEdge.bottom" = "Внизу экрана";
+"settings.quickPanelShelfEdge.top" = "Вверху экрана";
+"shelf.card.chars" = "%d симв.";
+"shelf.card.files" = "Файлов: %d";
+"shelf.peek.open" = "Просмотр";
+"shelf.peek.close" = "Свернуть";
+"shelfIntro.title" = "Новый стиль быстрой панели: полоса у края";
+"shelfIntro.subtitle" = "Карточки выстраиваются вдоль края экрана и появляются в стороне от места ввода.";
+"shelfIntro.avoid.title" = "Подальше от ввода";
+"shelfIntro.avoid.detail" = "Появляется снизу, а если закроет место ввода — сверху";
+"shelfIntro.cards.title" = "Карточки по содержимому";
+"shelfIntro.cards.detail" = "Горизонтальные изображения — широкие, вертикальные — узкие, короткий текст крупнее";
+"shelfIntro.order.title" = "Вставка по порядку";
+"shelfIntro.order.detail" = "Пробел — выбрать, Return — вставить в выбранном порядке";
+"shelfIntro.path" = "Переключить можно здесь:";
+"shelfIntro.keep" = "Оставить как есть";
+"shelfIntro.try" = "Попробовать полосу у края";
+"shelfIntro.scene.caretLow" = "Ввод внизу → появляется сверху";
+"shelfIntro.scene.caretHigh" = "Ввод вверху → появляется снизу";
 "settings.quickPanelTargetScreen" = "Целевой экран";
 "settings.quickPanelTargetScreen.active" = "Активный экран";
 "settings.quickPanelTargetScreen.specified" = "Указанный экран";
@@ -354,28 +378,28 @@
 "about.sponsor" = "Поддержать автора";
 
 /* Update */
-"update.available.title" = "Доступна новая версия PasteMemo!";
-"update.available.beta.title" = "Доступна новая бета-версия PasteMemo";
 "update.beta.warning" = "Бета-версии могут быть нестабильными. Сделайте резервную копию важных данных перед установкой.";
-"update.available.message" = "Доступна PasteMemo %@ — у вас %@. Хотите загрузить сейчас?";
 "update.skip" = "Пропустить эту версию";
-"update.remind_later" = "Напомнить позже";
 "update.install" = "Установить обновление";
-"update.downloading" = "Загрузка обновления...";
-"update.ready" = "Готово к установке";
 "update.install_restart" = "Установить и перезапустить";
 "update.cancel" = "Отмена";
 "update.check_failed" = "Не удалось проверить обновления";
-"update.check_failed.hint" = "Не удалось получить информацию о последней версии. Проверьте подключение к сети и повторите попытку, или скачайте вручную:";
 "update.check_failed.github" = "Скачать с GitHub";
-"update.check_failed.gitee" = "Скачать с Gitee";
-"update.check_failed.cancel" = "Отмена";
-"update.no_updates" = "У вас последняя версия!";
-"update.no_updates.message" = "PasteMemo %@ — это последняя версия.";
 "update.download_error" = "Ошибка загрузки";
 "update.dmg_error" = "Ошибка обновления";
 "update.dmg_error.message" = "Загруженный образ диска повреждён. Попробуйте скачать обновление ещё раз.";
 "update.download_error.incomplete" = "Загрузка не завершена или прервана. Проверьте подключение к сети и повторите попытку.";
+"menu.installUpdate" = "Обновить до %@…";
+"update.notify.available.title" = "Доступна версия PasteMemo %@";
+"update.notify.installed.title" = "PasteMemo обновлён до %@";
+"update.check" = "Проверить обновления";
+"update.status.checking" = "Проверка обновлений…";
+"update.status.upToDate" = "Установлена последняя версия";
+"update.status.currentVersion" = "Текущая версия %@";
+"update.status.lastChecked" = "Последняя проверка: %@";
+"update.status.downloaded" = "Загружено";
+"update.status.downloaded.auto" = "Загружено. Установится, когда Mac не используется.";
+"update.section.notes" = "Что нового";
 
 /* Ignored Apps */
 "settings.ignoredApps" = "Игнорируемые приложения";
@@ -385,6 +409,10 @@
 "settings.ignoredApps.selectApp" = "Выберите приложение для игнорирования";
 "settings.ignoredApps.running" = "Запущенные приложения";
 "settings.ignoredApps.browse" = "Обзор приложений…";
+"settings.terminalApps" = "Терминалы";
+"settings.terminalApps.hint" = "Файлы и изображения вставляются как полный путь.";
+"settings.terminalApps.empty" = "Нет терминалов";
+"settings.terminalApps.selectApp" = "Выберите приложение терминала";
 
 /* Sensitive Content */
 "sensitive.masked" = "••••••••";
@@ -567,12 +595,6 @@
 "relay.split" = "Разделить";
 "relay.addToQueue" = "Добавить в очередь";
 "relay.splitAndRelay" = "Разделить и эстафета";
-"relay.split.title" = "Разделить в очередь";
-"relay.split.delimiter" = "Разделитель";
-"relay.split.customPlaceholder" = "Введите разделитель...";
-"relay.split.confirm" = "Разделить";
-"relay.split.preview" = "Будет разделено на %d элементов";
-"relay.split.noResult" = "Разделитель не найден";
 "relay.delimiter.newline" = "Перенос строки";
 "relay.delimiter.comma" = "Запятая (,)";
 "relay.delimiter.chineseComma" = "Китайская запятая (、)";
@@ -763,6 +785,7 @@
 "automation.ai.error.cliBadOutput" = "В выводе нет поля %@";
 "automation.builtIn.aiTranslate" = "ИИ: китайский ⇄ английский";
 "automation.builtIn.aiTidy" = "ИИ: привести текст в порядок";
+"automation.builtIn.plainText" = "Преобразовать в обычный текст";
 "settings.aiService" = "ИИ-сервис";
 "settings.aiService.provider" = "Провайдер";
 "settings.aiService.preset.custom" = "Свой";
@@ -933,6 +956,8 @@
 "settings.updateCheckInterval.72h" = "Каждые 3 дня";
 "settings.includeBetaChannel" = "Участвовать в бета-тестировании";
 "settings.includeBetaChannel.hint" = "Раннее тестирование новых функций. Может быть нестабильным. Автоматическое обновление до стабильной версии.";
+"settings.autoInstallUpdates" = "Устанавливать обновления автоматически";
+"settings.autoInstallUpdates.hint" = "Устанавливаются в фоне, пока Mac не используется, затем PasteMemo перезапускается.";
 "detail.ocr" = "Распознанный текст";
 "detail.ocr.copy" = "Копировать текст";
 "detail.ocr.retry" = "Повторить OCR";
@@ -1178,6 +1203,7 @@
 "automation.condition.range.max" = "Макс.";
 "automation.condition.range.any" = "Любое";
 "automation.condition.isPinned" = "Закреплено";
+"automation.condition.hasRichText" = "С форматированием";
 "automation.condition.isSensitive" = "Отмечено как конфиденциальное";
 "automation.condition.inGroup" = "Группа";
 "automation.condition.inGroup.any" = "Любая группа";
@@ -1262,3 +1288,30 @@
 "inspector.timestamp.copyISO" = "Копировать ISO 8601";
 "inspector.url.clean" = "Очистить URL";
 "inspector.url.decode" = "Декодировать URL";
+
+// 拆分 / 撤销
+"action.split" = "Разделить";
+"split.rule.auto" = "Авто";
+"split.rule.line" = "По строкам";
+"split.rule.paragraph" = "По абзацам";
+"split.rule.numbered" = "По номерам";
+"split.rule.delimiter" = "Разделитель";
+"split.rule.regex" = "Regex";
+"split.switchRule" = "Сменить правило";
+"split.stripNumbering" = "Убрать нумерацию";
+"split.delimiter.chineseComma" = "、";
+"split.delimiter.comma" = "Запятая";
+"split.delimiter.semicolon" = "Точка с запятой";
+"split.delimiter.pipe" = "Вертикальная черта";
+"split.delimiter.tab" = "Tab";
+"split.delimiter.custom" = "Свой";
+"split.regex.placeholder" = "Регулярное выражение";
+"split.regex.hint" = "Режет по каждому совпадению; ^ $ — начало и конец строки";
+"split.regex.invalid" = "Неверное регулярное выражение";
+"split.single" = "Только 1 часть";
+"split.tooMany" = "Больше %d частей";
+"split.confirm" = "Разделить на %d";
+"split.undo.toast" = "Разделено на %d элементов";
+"merge.undo.toast" = "Объединено элементов: %d";
+"rule.undo.toast" = "Выполнено «%@»";
+"edit.undo.toast" = "Сохранено";

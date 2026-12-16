@@ -272,6 +272,74 @@ struct PasteMemoTests {
         #expect(ClipboardManager.shared.findExistingDuplicate(for: same, in: context) != nil)
     }
 
+    @Test("Pasteboard image duplicate check fills missing fingerprints, and a fingerprint alone never merges")
+    @MainActor func pasteboardImageFingerprints() throws {
+        let container = try ModelContainer(
+            for: ClipItem.self, SmartGroup.self, AutomationRule.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        let first = ClipItem(content: "[Image]", contentType: .image, imageData: Data([1, 1, 1]))
+        let second = ClipItem(content: "[Image]", contentType: .image, imageData: Data([2, 2, 2]))
+        context.insert(first)
+        context.insert(second)
+        try context.save()
+        #expect(first.imageFingerprint == nil)
+
+        // Clips from before the field are compared by bytes once and get their fingerprints.
+        let again = ClipItem(content: "[Image]", contentType: .image, imageData: Data([2, 2, 2]))
+        let matched = ClipboardManager.shared.findExistingDuplicate(for: again, in: context)
+        #expect(matched?.persistentModelID == second.persistentModelID)
+        #expect(first.imageFingerprint == ClipItem.imageFingerprint(of: Data([1, 1, 1])))
+        #expect(second.imageFingerprint == ClipItem.imageFingerprint(of: Data([2, 2, 2])))
+        #expect(again.imageFingerprint == second.imageFingerprint)
+
+        // Same fingerprint, different bytes (a stale fingerprint): not the same picture.
+        first.imageFingerprint = ClipItem.imageFingerprint(of: Data([3, 3, 3]))
+        let third = ClipItem(content: "[Image]", contentType: .image, imageData: Data([3, 3, 3]))
+        #expect(ClipboardManager.shared.findExistingDuplicate(for: third, in: context) == nil)
+    }
+
+    @Test("Originals sweep reads referenced paths from the store plus unsaved clips, and nil when unreadable")
+    @MainActor func referencedOriginalImagePaths() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pm-sweep-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let container = try ModelContainer(
+            for: ClipItem.self, SmartGroup.self, AutomationRule.self,
+            configurations: ModelConfiguration(url: dir.appendingPathComponent("sweep.store"))
+        )
+        let context = container.mainContext
+        context.insert(ClipItem(content: "[Image]", contentType: .image, imageData: Data([1]),
+                                originalImageFilePath: "/originals/saved.png"))
+        context.insert(ClipItem(content: "plain text"))
+        try context.save()
+        context.insert(ClipItem(content: "[Image]", contentType: .image, imageData: Data([2]),
+                                originalImageFilePath: "/originals/unsaved.png"))
+        #expect(ClipboardManager.referencedOriginalImagePaths(in: context)
+                == ["/originals/saved.png", "/originals/unsaved.png"])
+
+        // Unreadable store: nothing may be treated as unreferenced.
+        let memory = try ModelContainer(
+            for: ClipItem.self, SmartGroup.self, AutomationRule.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        #expect(ClipboardManager.referencedOriginalImagePaths(in: memory.mainContext) == nil)
+    }
+
+    @Test("queryStringsIfSucceeded tells a failed query from an empty result")
+    func queryStringsIfSucceeded() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("pm-q-\(UUID().uuidString).db").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let db = try #require(SQLiteConnection(path: path, create: true))
+        defer { db.close() }
+        db.execute("CREATE TABLE t (v TEXT)")
+        #expect(db.queryStringsIfSucceeded("SELECT v FROM t") == [])
+        db.execute("INSERT INTO t VALUES ('a')")
+        #expect(db.queryStringsIfSucceeded("SELECT v FROM t") == ["a"])
+        #expect(db.queryStringsIfSucceeded("SELECT v FROM missing_table") == nil)
+    }
+
     @Test("Import merges a clip copied again later instead of adding a second row")
     @MainActor func importMergesSameContent() throws {
         let destContainer = try ModelContainer(
@@ -832,57 +900,6 @@ struct PasteMemoTests {
     }
 }
 
-@Suite("RelaySplitter Tests")
-struct RelaySplitterTests {
-    @Test("Split by newline")
-    func splitNewline() {
-        let result = RelaySplitter.split("A\nB\nC", by: .newline)
-        #expect(result == ["A", "B", "C"])
-    }
-
-    @Test("Split by comma")
-    func splitComma() {
-        let result = RelaySplitter.split("张三,李四,王五", by: .comma)
-        #expect(result == ["张三", "李四", "王五"])
-    }
-
-    @Test("Split by Chinese comma")
-    func splitChineseComma() {
-        let result = RelaySplitter.split("张三、李四、王五", by: .chineseComma)
-        #expect(result == ["张三", "李四", "王五"])
-    }
-
-    @Test("Split by custom delimiter")
-    func splitCustom() {
-        let result = RelaySplitter.split("A|B|C", by: .custom("|"))
-        #expect(result == ["A", "B", "C"])
-    }
-
-    @Test("Filter empty strings from consecutive delimiters")
-    func filterEmpty() {
-        let result = RelaySplitter.split("A,,B,,C", by: .comma)
-        #expect(result == ["A", "B", "C"])
-    }
-
-    @Test("Trim whitespace from results")
-    func trimWhitespace() {
-        let result = RelaySplitter.split("A , B , C", by: .comma)
-        #expect(result == ["A", "B", "C"])
-    }
-
-    @Test("Return nil when delimiter not found")
-    func noDelimiter() {
-        let result = RelaySplitter.split("Hello World", by: .comma)
-        #expect(result == nil)
-    }
-
-    @Test("Return nil for single result")
-    func singleResult() {
-        let result = RelaySplitter.split("Hello,", by: .comma)
-        #expect(result == nil)
-    }
-}
-
 @Suite("RelayManager Tests")
 struct RelayManagerTests {
     @Test("Enqueue items")
@@ -963,14 +980,17 @@ struct RelayManagerTests {
         #expect(manager.items[0].content == "C")
     }
 
-    @Test("Split replaces item with multiple")
+    @Test("Split replaces the item with its pieces, found by id")
     @MainActor func splitItem() {
         let manager = makeManager()
-        manager.enqueue(texts: ["张三,李四,王五"])
-        let success = manager.splitItem(at: 0, by: .comma)
-        #expect(success)
-        #expect(manager.items.count == 3)
-        #expect(manager.items[0].content == "张三")
+        manager.enqueue(texts: ["first", "张三,李四,王五"])
+        let id = manager.items[1].id
+        #expect(manager.splitItem(id: id, into: ["张三", "李四", "王五"]))
+        #expect(manager.items.map(\.content) == ["first", "张三", "李四", "王五"])
+        // Gone from the queue (or one piece only): nothing happens.
+        #expect(!manager.splitItem(id: id, into: ["a", "b"]))
+        #expect(!manager.splitItem(id: manager.items[0].id, into: ["only"]))
+        #expect(manager.items.count == 4)
     }
 
     @Test("Progress string")

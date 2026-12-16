@@ -91,7 +91,7 @@
 "settings.general" = "通用";
 "settings.nav.back" = "后退";
 "settings.nav.forward" = "前进";
-"settings.update" = "更新";
+"settings.update" = "软件更新";
 "settings.about" = "关于";
 "settings.appearance" = "外观";
 "settings.typeColors" = "内容类型颜色";
@@ -163,6 +163,30 @@
 "settings.quickPanelPosition.menuBarIcon" = "菜单栏图标";
 "settings.quickPanelPosition.windowCenter" = "活动窗口中心";
 "settings.quickPanelPosition.screenCenter" = "屏幕中央";
+"settings.quickPanelPresentation" = "快捷面板样式";
+"settings.quickPanelPresentation.window" = "窗口";
+"settings.quickPanelPresentation.shelf" = "贴边条";
+"settings.quickPanelShelfEdge" = "贴边条位置";
+"settings.quickPanelShelfEdge.auto" = "避开输入位置";
+"settings.quickPanelShelfEdge.bottom" = "屏幕底部";
+"settings.quickPanelShelfEdge.top" = "屏幕顶部";
+"shelf.card.chars" = "%d 字";
+"shelf.card.files" = "%d 个文件";
+"shelf.peek.open" = "预览";
+"shelf.peek.close" = "收起";
+"shelfIntro.title" = "快捷面板新样式：贴边条";
+"shelfIntro.subtitle" = "卡片沿屏幕边缘横向排开，出现时避开正在输入的位置。";
+"shelfIntro.avoid.title" = "避开输入位置";
+"shelfIntro.avoid.detail" = "默认从底部出现，会挡住输入位置时改从顶部出现";
+"shelfIntro.cards.title" = "卡片按内容排开";
+"shelfIntro.cards.detail" = "横图宽、竖图窄，短文字放大显示";
+"shelfIntro.order.title" = "按顺序粘贴";
+"shelfIntro.order.detail" = "空格勾选，回车按勾选的顺序粘贴";
+"shelfIntro.path" = "以后在这里切换：";
+"shelfIntro.keep" = "保持原样";
+"shelfIntro.try" = "试试贴边条";
+"shelfIntro.scene.caretLow" = "输入位置在下面 → 从顶部出现";
+"shelfIntro.scene.caretHigh" = "输入位置在上面 → 从底部出现";
 "settings.quickPanelTargetScreen" = "目标屏幕";
 "settings.quickPanelTargetScreen.active" = "活动屏幕";
 "settings.quickPanelTargetScreen.specified" = "指定屏幕";
@@ -404,28 +428,28 @@
 "about.sponsor" = "支持作者";
 
 /* Update */
-"update.available.title" = "新版本的 PasteMemo 已经发布";
-"update.available.beta.title" = "PasteMemo Beta 版本可用";
 "update.beta.warning" = "Beta 版本可能不稳定，安装前建议先备份重要数据。";
-"update.available.message" = "PasteMemo %@ 可供下载，您现在的版本是 %@。要现在下载吗？";
 "update.skip" = "跳过这个版本";
-"update.remind_later" = "稍后提醒我";
 "update.install" = "安装更新";
-"update.downloading" = "正在下载更新...";
-"update.ready" = "可以开始安装了";
 "update.install_restart" = "安装并重启应用";
 "update.cancel" = "取消";
 "update.check_failed" = "检查更新失败";
-"update.check_failed.hint" = "无法获取最新版本信息，请检查网络连接后重试，或前往以下页面手动下载：";
 "update.check_failed.github" = "GitHub 下载";
-"update.check_failed.gitee" = "Gitee 下载";
-"update.check_failed.cancel" = "取消";
-"update.no_updates" = "已是最新版本！";
-"update.no_updates.message" = "PasteMemo %@ 是当前最新版本。";
 "update.download_error" = "下载失败";
 "update.dmg_error" = "更新失败";
 "update.dmg_error.message" = "下载的磁盘映像已损坏，请重新下载更新。";
 "update.download_error.incomplete" = "下载不完整或已中断，请检查网络后重试。";
+"menu.installUpdate" = "更新到 %@…";
+"update.notify.available.title" = "发现新版本 %@";
+"update.notify.installed.title" = "已更新到 %@";
+"update.check" = "检查更新";
+"update.status.checking" = "正在检查更新…";
+"update.status.upToDate" = "已是最新版本";
+"update.status.currentVersion" = "当前版本 %@";
+"update.status.lastChecked" = "上次检查：%@";
+"update.status.downloaded" = "已下载好";
+"update.status.downloaded.auto" = "已下载好，电脑闲置时自动安装";
+"update.section.notes" = "更新内容";
 
 /* Ignored Apps */
 "settings.ignoredApps" = "忽略的应用";
@@ -435,6 +459,10 @@
 "settings.ignoredApps.selectApp" = "选择要忽略的应用";
 "settings.ignoredApps.running" = "运行中的应用";
 "settings.ignoredApps.browse" = "浏览应用程序…";
+"settings.terminalApps" = "终端";
+"settings.terminalApps.hint" = "粘贴文件和图片时用完整路径。";
+"settings.terminalApps.empty" = "暂无终端";
+"settings.terminalApps.selectApp" = "选择终端应用";
 
 /* Sensitive Content */
 "sensitive.masked" = "••••••••";
@@ -570,6 +598,7 @@
 "automation.ai.error.cliBadOutput" = "输出里没有 %@ 字段";
 "automation.builtIn.aiTranslate" = "AI 中英互译";
 "automation.builtIn.aiTidy" = "AI 文字整理";
+"automation.builtIn.plainText" = "转为纯文本";
 "settings.aiService" = "AI 服务";
 "settings.aiService.provider" = "服务商";
 "settings.aiService.preset.custom" = "自定义";
@@ -876,12 +905,6 @@
 "relay.split" = "拆分";
 "relay.addToQueue" = "加入接力队列";
 "relay.splitAndRelay" = "拆分并接力";
-"relay.split.title" = "拆分为队列";
-"relay.split.delimiter" = "分隔符";
-"relay.split.customPlaceholder" = "输入分隔符...";
-"relay.split.confirm" = "拆分";
-"relay.split.preview" = "将拆分为 %d 条";
-"relay.split.noResult" = "未找到分隔符";
 "relay.delimiter.newline" = "换行";
 "relay.delimiter.comma" = "逗号 (,)";
 "relay.delimiter.chineseComma" = "顿号 (\U3001)";
@@ -911,6 +934,8 @@
 "settings.updateCheckInterval.72h" = "每 3 天";
 "settings.includeBetaChannel" = "参与 Beta 测试";
 "settings.includeBetaChannel.hint" = "提前体验新功能，可能不稳定。Beta 版稳定后会自动升级到正式版。";
+"settings.autoInstallUpdates" = "自动安装更新";
+"settings.autoInstallUpdates.hint" = "电脑闲置时在后台安装并重启 PasteMemo。";
 "analytics.consent.title" = "使用统计";
 "analytics.consent.message" = "是否发送匿名使用统计以帮助改进 PasteMemo？包括应用版本、系统语言和 macOS 版本，不采集任何个人信息。你可以随时在 设置 → 隐私 中更改。";
 "analytics.consent.allow" = "允许";
@@ -1151,6 +1176,7 @@
 "automation.condition.range.max" = "最多";
 "automation.condition.range.any" = "不限";
 "automation.condition.isPinned" = "已置顶";
+"automation.condition.hasRichText" = "带格式";
 "automation.condition.isSensitive" = "已标记为敏感";
 "automation.condition.inGroup" = "所在分组是";
 "automation.condition.inGroup.any" = "任意分组";
@@ -1235,3 +1261,30 @@
 "inspector.timestamp.copyISO" = "复制 ISO 8601";
 "inspector.url.clean" = "去除追踪参数";
 "inspector.url.decode" = "URL 解码";
+
+// 拆分 / 撤销
+"action.split" = "拆分";
+"split.rule.auto" = "自动";
+"split.rule.line" = "按行";
+"split.rule.paragraph" = "按段落";
+"split.rule.numbered" = "按编号";
+"split.rule.delimiter" = "分隔符";
+"split.rule.regex" = "正则";
+"split.switchRule" = "切换规则";
+"split.stripNumbering" = "去掉序号";
+"split.delimiter.chineseComma" = "顿号";
+"split.delimiter.comma" = "逗号";
+"split.delimiter.semicolon" = "分号";
+"split.delimiter.pipe" = "竖线";
+"split.delimiter.tab" = "Tab";
+"split.delimiter.custom" = "自定义";
+"split.regex.placeholder" = "正则表达式";
+"split.regex.hint" = "匹配处断开，^ $ 匹配行首行尾";
+"split.regex.invalid" = "正则有误";
+"split.single" = "只有 1 段";
+"split.tooMany" = "超过 %d 段";
+"split.confirm" = "拆成 %d 条";
+"split.undo.toast" = "已拆成 %d 条";
+"merge.undo.toast" = "已合并 %d 条";
+"rule.undo.toast" = "已执行「%@」";
+"edit.undo.toast" = "已保存";

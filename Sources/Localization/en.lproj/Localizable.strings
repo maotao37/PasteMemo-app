@@ -91,7 +91,7 @@
 "settings.general" = "General";
 "settings.nav.back" = "Back";
 "settings.nav.forward" = "Forward";
-"settings.update" = "Update";
+"settings.update" = "Software Update";
 "settings.about" = "About";
 "settings.appearance" = "Appearance";
 "settings.typeColors" = "Content Type Colors";
@@ -163,6 +163,30 @@
 "settings.quickPanelPosition.menuBarIcon" = "Menu Bar Icon";
 "settings.quickPanelPosition.windowCenter" = "Active Window Center";
 "settings.quickPanelPosition.screenCenter" = "Screen Center";
+"settings.quickPanelPresentation" = "Quick Panel Style";
+"settings.quickPanelPresentation.window" = "Window";
+"settings.quickPanelPresentation.shelf" = "Edge Bar";
+"settings.quickPanelShelfEdge" = "Edge Bar Position";
+"settings.quickPanelShelfEdge.auto" = "Away from Input";
+"settings.quickPanelShelfEdge.bottom" = "Screen Bottom";
+"settings.quickPanelShelfEdge.top" = "Screen Top";
+"shelf.card.chars" = "%d chars";
+"shelf.card.files" = "%d files";
+"shelf.peek.open" = "Preview";
+"shelf.peek.close" = "Collapse";
+"shelfIntro.title" = "New Quick Panel Style: Edge Bar";
+"shelfIntro.subtitle" = "Cards line up along the screen edge and appear away from where you’re typing.";
+"shelfIntro.avoid.title" = "Away from Your Typing";
+"shelfIntro.avoid.detail" = "Slides up from the bottom, or down from the top when the bottom would cover where you’re typing";
+"shelfIntro.cards.title" = "Cards Fit the Content";
+"shelfIntro.cards.detail" = "Wide images get wide cards, tall ones narrow; short text shows larger";
+"shelfIntro.order.title" = "Paste in Order";
+"shelfIntro.order.detail" = "Press Space to pick, Return pastes in the order you picked";
+"shelfIntro.path" = "Switch it anytime:";
+"shelfIntro.keep" = "Keep Current";
+"shelfIntro.try" = "Try Edge Bar";
+"shelfIntro.scene.caretLow" = "Typing at the bottom → appears at the top";
+"shelfIntro.scene.caretHigh" = "Typing at the top → appears at the bottom";
 "settings.quickPanelTargetScreen" = "Target Screen";
 "settings.quickPanelTargetScreen.active" = "Active Screen";
 "settings.quickPanelTargetScreen.specified" = "Specified Screen";
@@ -403,28 +427,28 @@
 "about.sponsor" = "Support the Author";
 
 /* Update */
-"update.available.title" = "A new version of PasteMemo is available!";
-"update.available.beta.title" = "A new PasteMemo Beta is available";
 "update.beta.warning" = "Beta builds may be unstable. Back up important data before installing.";
-"update.available.message" = "PasteMemo %@ is available — you have %@. Would you like to download it now?";
 "update.skip" = "Skip This Version";
-"update.remind_later" = "Remind Me Later";
 "update.install" = "Install Update";
-"update.downloading" = "Downloading update...";
-"update.ready" = "Ready to install";
 "update.install_restart" = "Install and Restart";
 "update.cancel" = "Cancel";
 "update.check_failed" = "Check for Updates Failed";
-"update.check_failed.hint" = "Unable to fetch the latest version info. Please check your network connection and try again, or download manually from:";
 "update.check_failed.github" = "GitHub Download";
-"update.check_failed.gitee" = "Gitee Download";
-"update.check_failed.cancel" = "Cancel";
-"update.no_updates" = "You're up to date!";
-"update.no_updates.message" = "PasteMemo %@ is the latest version.";
 "update.download_error" = "Download Failed";
 "update.dmg_error" = "Update Failed";
 "update.dmg_error.message" = "The downloaded disk image is corrupted. Please try downloading the update again.";
 "update.download_error.incomplete" = "The download was incomplete or interrupted. Please check your network and try again.";
+"menu.installUpdate" = "Update to %@…";
+"update.notify.available.title" = "PasteMemo %@ is available";
+"update.notify.installed.title" = "Updated to PasteMemo %@";
+"update.check" = "Check for Updates";
+"update.status.checking" = "Checking for updates…";
+"update.status.upToDate" = "PasteMemo is up to date";
+"update.status.currentVersion" = "Current version %@";
+"update.status.lastChecked" = "Last checked %@";
+"update.status.downloaded" = "Downloaded";
+"update.status.downloaded.auto" = "Downloaded. Installs automatically when your Mac is idle.";
+"update.section.notes" = "What's New";
 
 /* Ignored Apps */
 "settings.ignoredApps" = "Ignored Apps";
@@ -434,6 +458,10 @@
 "settings.ignoredApps.selectApp" = "Select App to Ignore";
 "settings.ignoredApps.running" = "Running Apps";
 "settings.ignoredApps.browse" = "Browse Applications…";
+"settings.terminalApps" = "Terminals";
+"settings.terminalApps.hint" = "Files and images paste as full paths.";
+"settings.terminalApps.empty" = "No terminals";
+"settings.terminalApps.selectApp" = "Select Terminal App";
 
 /* Sensitive Content */
 "sensitive.masked" = "••••••••";
@@ -569,6 +597,7 @@
 "automation.ai.error.cliBadOutput" = "No %@ field in the output";
 "automation.builtIn.aiTranslate" = "AI: translate Chinese ⇄ English";
 "automation.builtIn.aiTidy" = "AI: tidy up text";
+"automation.builtIn.plainText" = "Convert to plain text";
 "settings.aiService" = "AI Service";
 "settings.aiService.provider" = "Provider";
 "settings.aiService.preset.custom" = "Custom";
@@ -875,12 +904,6 @@
 "relay.split" = "Split";
 "relay.addToQueue" = "Add to Relay Queue";
 "relay.splitAndRelay" = "Split & Relay";
-"relay.split.title" = "Split into Queue";
-"relay.split.delimiter" = "Delimiter";
-"relay.split.customPlaceholder" = "Enter delimiter...";
-"relay.split.confirm" = "Split";
-"relay.split.preview" = "Will split into %d items";
-"relay.split.noResult" = "Delimiter not found";
 "relay.delimiter.newline" = "Newline";
 "relay.delimiter.comma" = "Comma (,)";
 "relay.delimiter.chineseComma" = "Chinese Comma (\U3001)";
@@ -911,6 +934,8 @@
 "settings.updateCheckInterval.72h" = "Every 3 days";
 "settings.includeBetaChannel" = "Join Beta Channel";
 "settings.includeBetaChannel.hint" = "Try new features early. May be unstable. Auto-upgrades to stable when ready.";
+"settings.autoInstallUpdates" = "Install updates automatically";
+"settings.autoInstallUpdates.hint" = "Installs in the background while your Mac is idle, then restarts PasteMemo.";
 "analytics.consent.title" = "Usage Statistics";
 "analytics.consent.message" = "Would you like to send anonymous usage statistics to help improve PasteMemo? This includes app version, system language, and macOS version. No personal data is collected. You can change this anytime in Settings → Privacy.";
 "analytics.consent.allow" = "Allow";
@@ -1151,6 +1176,7 @@
 "automation.condition.range.max" = "Max";
 "automation.condition.range.any" = "Any";
 "automation.condition.isPinned" = "Is pinned";
+"automation.condition.hasRichText" = "Has formatting";
 "automation.condition.isSensitive" = "Is marked sensitive";
 "automation.condition.inGroup" = "Group is";
 "automation.condition.inGroup.any" = "Any group";
@@ -1235,3 +1261,30 @@
 "inspector.timestamp.copyISO" = "Copy ISO 8601";
 "inspector.url.clean" = "Clean URL";
 "inspector.url.decode" = "Decode URL";
+
+// 拆分 / 撤销
+"action.split" = "Split";
+"split.rule.auto" = "Auto";
+"split.rule.line" = "By line";
+"split.rule.paragraph" = "By paragraph";
+"split.rule.numbered" = "By number";
+"split.rule.delimiter" = "Delimiter";
+"split.rule.regex" = "Regex";
+"split.switchRule" = "Switch rule";
+"split.stripNumbering" = "Remove numbering";
+"split.delimiter.chineseComma" = "、";
+"split.delimiter.comma" = "Comma";
+"split.delimiter.semicolon" = "Semicolon";
+"split.delimiter.pipe" = "Pipe";
+"split.delimiter.tab" = "Tab";
+"split.delimiter.custom" = "Custom";
+"split.regex.placeholder" = "Regular expression";
+"split.regex.hint" = "Splits at each match; ^ $ match line starts and ends";
+"split.regex.invalid" = "Invalid regex";
+"split.single" = "Only 1 piece";
+"split.tooMany" = "More than %d pieces";
+"split.confirm" = "Split into %d";
+"split.undo.toast" = "Split into %d items";
+"merge.undo.toast" = "Merged %d items";
+"rule.undo.toast" = "Applied “%@”";
+"edit.undo.toast" = "Saved";

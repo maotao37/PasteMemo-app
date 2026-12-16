@@ -48,7 +48,7 @@
 "settings.general" = "일반";
 "settings.nav.back" = "뒤로";
 "settings.nav.forward" = "앞으로";
-"settings.update" = "업데이트";
+"settings.update" = "소프트웨어 업데이트";
 "settings.about" = "정보";
 "settings.appearance" = "모양";
 "settings.typeColors" = "Content Type Colors";
@@ -181,6 +181,30 @@
 "settings.quickPanelPosition.menuBarIcon" = "메뉴 막대 아이콘";
 "settings.quickPanelPosition.windowCenter" = "활성 창 중앙";
 "settings.quickPanelPosition.screenCenter" = "화면 중앙";
+"settings.quickPanelPresentation" = "빠른 패널 스타일";
+"settings.quickPanelPresentation.window" = "창";
+"settings.quickPanelPresentation.shelf" = "가장자리 바";
+"settings.quickPanelShelfEdge" = "가장자리 바 위치";
+"settings.quickPanelShelfEdge.auto" = "입력 위치 피하기";
+"settings.quickPanelShelfEdge.bottom" = "화면 하단";
+"settings.quickPanelShelfEdge.top" = "화면 상단";
+"shelf.card.chars" = "%d자";
+"shelf.card.files" = "파일 %d개";
+"shelf.peek.open" = "미리보기";
+"shelf.peek.close" = "접기";
+"shelfIntro.title" = "빠른 패널 새 스타일: 가장자리 바";
+"shelfIntro.subtitle" = "카드가 화면 가장자리를 따라 가로로 놓이고, 입력 중인 위치를 피해 나타납니다.";
+"shelfIntro.avoid.title" = "입력 위치 피하기";
+"shelfIntro.avoid.detail" = "기본적으로 아래에서 나타나고, 입력 위치를 가릴 때는 위에서 나타남";
+"shelfIntro.cards.title" = "내용에 맞춘 카드";
+"shelfIntro.cards.detail" = "가로 이미지는 넓게, 세로 이미지는 좁게, 짧은 텍스트는 크게 표시";
+"shelfIntro.order.title" = "순서대로 붙여넣기";
+"shelfIntro.order.detail" = "Space로 선택하고 Return으로 선택한 순서대로 붙여넣기";
+"shelfIntro.path" = "나중에 여기서 변경:";
+"shelfIntro.keep" = "그대로 두기";
+"shelfIntro.try" = "가장자리 바 사용해 보기";
+"shelfIntro.scene.caretLow" = "입력 위치가 아래 → 위에서 표시";
+"shelfIntro.scene.caretHigh" = "입력 위치가 위 → 아래에서 표시";
 "settings.quickPanelTargetScreen" = "대상 화면";
 "settings.quickPanelTargetScreen.active" = "활성 화면";
 "settings.quickPanelTargetScreen.specified" = "지정 화면";
@@ -254,28 +278,28 @@
 "help.tip.search" = "검색창에 입력하여 즉시 클립 검색";
 
 /* Update */
-"update.available.title" = "PasteMemo의 새 버전을 사용할 수 있습니다!";
-"update.available.beta.title" = "PasteMemo의 새 베타 버전을 사용할 수 있습니다";
 "update.beta.warning" = "베타 버전은 불안정할 수 있습니다. 설치 전에 중요한 데이터를 백업하세요.";
-"update.available.message" = "PasteMemo %@을(를) 사용할 수 있습니다 — 현재 버전은 %@입니다. 지금 다운로드하시겠습니까?";
 "update.skip" = "이 버전 건너뛰기";
-"update.remind_later" = "나중에 알림";
 "update.install" = "업데이트 설치";
-"update.downloading" = "업데이트 다운로드 중...";
-"update.ready" = "설치 준비 완료";
 "update.install_restart" = "설치 후 재시작";
 "update.cancel" = "취소";
 "update.check_failed" = "업데이트 확인 실패";
-"update.check_failed.hint" = "최신 버전 정보를 가져올 수 없습니다. 네트워크 연결을 확인하고 다시 시도하거나, 아래 페이지에서 직접 다운로드하세요:";
 "update.check_failed.github" = "GitHub 다운로드";
-"update.check_failed.gitee" = "Gitee 다운로드";
-"update.check_failed.cancel" = "취소";
-"update.no_updates" = "최신 버전입니다!";
-"update.no_updates.message" = "PasteMemo %@은(는) 최신 버전입니다.";
 "update.download_error" = "다운로드 실패";
 "update.dmg_error" = "업데이트 실패";
 "update.dmg_error.message" = "다운로드한 디스크 이미지가 손상되었습니다. 다시 다운로드해 주세요.";
 "update.download_error.incomplete" = "다운로드가 완료되지 않았거나 중단되었습니다. 네트워크를 확인한 후 다시 시도해 주세요.";
+"menu.installUpdate" = "%@(으)로 업데이트…";
+"update.notify.available.title" = "PasteMemo %@ 사용 가능";
+"update.notify.installed.title" = "PasteMemo %@(으)로 업데이트됨";
+"update.check" = "업데이트 확인";
+"update.status.checking" = "업데이트 확인 중…";
+"update.status.upToDate" = "PasteMemo가 최신 버전입니다";
+"update.status.currentVersion" = "현재 버전 %@";
+"update.status.lastChecked" = "마지막 확인: %@";
+"update.status.downloaded" = "다운로드됨";
+"update.status.downloaded.auto" = "다운로드됨. Mac을 사용하지 않을 때 자동으로 설치합니다.";
+"update.section.notes" = "업데이트 내용";
 
 /* About */
 "about.description" = "macOS용 스마트 클립보드 관리자";
@@ -289,6 +313,10 @@
 "settings.ignoredApps.selectApp" = "무시할 앱 선택";
 "settings.ignoredApps.running" = "실행 중인 앱";
 "settings.ignoredApps.browse" = "응용 프로그램 찾아보기…";
+"settings.terminalApps" = "터미널";
+"settings.terminalApps.hint" = "파일과 이미지는 전체 경로로 붙여넣습니다.";
+"settings.terminalApps.empty" = "터미널 없음";
+"settings.terminalApps.selectApp" = "터미널 앱 선택";
 
 /* Sensitive Content */
 "sensitive.masked" = "••••••••";
@@ -543,12 +571,6 @@
 "relay.split" = "분할";
 "relay.addToQueue" = "릴레이 대기열에 추가";
 "relay.splitAndRelay" = "분할 후 릴레이";
-"relay.split.title" = "대기열로 분할";
-"relay.split.delimiter" = "구분자";
-"relay.split.customPlaceholder" = "구분자 입력...";
-"relay.split.confirm" = "분할";
-"relay.split.preview" = "%d개로 분할됩니다";
-"relay.split.noResult" = "구분자를 찾을 수 없습니다";
 "relay.delimiter.newline" = "줄바꿈";
 "relay.delimiter.comma" = "쉼표 (,)";
 "relay.delimiter.chineseComma" = "모점 (、)";
@@ -786,6 +808,7 @@
 "automation.ai.error.cliBadOutput" = "출력에 %@ 필드가 없음";
 "automation.builtIn.aiTranslate" = "AI: 중국어 ⇄ 영어 번역";
 "automation.builtIn.aiTidy" = "AI: 텍스트 정리";
+"automation.builtIn.plainText" = "일반 텍스트로 변환";
 "settings.aiService" = "AI 서비스";
 "settings.aiService.provider" = "제공자";
 "settings.aiService.preset.custom" = "사용자 지정";
@@ -961,6 +984,8 @@
 "settings.updateCheckInterval.72h" = "3일마다";
 "settings.includeBetaChannel" = "Beta 채널 참여";
 "settings.includeBetaChannel.hint" = "새 기능을 먼저 사용해 보세요. 불안정할 수 있습니다. 정식 버전이 출시되면 자동으로 업데이트됩니다.";
+"settings.autoInstallUpdates" = "업데이트 자동 설치";
+"settings.autoInstallUpdates.hint" = "Mac을 사용하지 않을 때 백그라운드에서 설치하고 PasteMemo를 다시 시작합니다.";
 "detail.ocr" = "인식된 텍스트";
 "detail.ocr.copy" = "텍스트 복사";
 "detail.ocr.retry" = "OCR 다시 시도";
@@ -1206,6 +1231,7 @@
 "automation.condition.range.max" = "최대";
 "automation.condition.range.any" = "제한 없음";
 "automation.condition.isPinned" = "고정됨";
+"automation.condition.hasRichText" = "서식 있음";
 "automation.condition.isSensitive" = "민감으로 표시됨";
 "automation.condition.inGroup" = "그룹이";
 "automation.condition.inGroup.any" = "아무 그룹";
@@ -1290,3 +1316,30 @@
 "inspector.timestamp.copyISO" = "ISO 8601 복사";
 "inspector.url.clean" = "추적 파라미터 제거";
 "inspector.url.decode" = "URL 디코드";
+
+// 拆分 / 撤销
+"action.split" = "분할";
+"split.rule.auto" = "자동";
+"split.rule.line" = "줄 단위";
+"split.rule.paragraph" = "문단 단위";
+"split.rule.numbered" = "번호 단위";
+"split.rule.delimiter" = "구분자";
+"split.rule.regex" = "정규식";
+"split.switchRule" = "규칙 전환";
+"split.stripNumbering" = "번호 제거";
+"split.delimiter.chineseComma" = "、";
+"split.delimiter.comma" = "쉼표";
+"split.delimiter.semicolon" = "세미콜론";
+"split.delimiter.pipe" = "세로선";
+"split.delimiter.tab" = "Tab";
+"split.delimiter.custom" = "사용자 지정";
+"split.regex.placeholder" = "정규식";
+"split.regex.hint" = "일치하는 곳에서 나눔, ^ $는 줄의 시작과 끝";
+"split.regex.invalid" = "정규식 오류";
+"split.single" = "1개뿐입니다";
+"split.tooMany" = "%d개를 초과합니다";
+"split.confirm" = "%d개로 분할";
+"split.undo.toast" = "%d개로 분할함";
+"merge.undo.toast" = "%d개를 병합함";
+"rule.undo.toast" = "“%@” 실행함";
+"edit.undo.toast" = "저장됨";

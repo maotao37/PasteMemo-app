@@ -48,7 +48,7 @@
 "settings.general" = "一般";
 "settings.nav.back" = "戻る";
 "settings.nav.forward" = "進む";
-"settings.update" = "アップデート";
+"settings.update" = "ソフトウェアアップデート";
 "settings.about" = "このアプリについて";
 "settings.appearance" = "外観";
 "settings.typeColors" = "Content Type Colors";
@@ -189,6 +189,30 @@
 "settings.quickPanelPosition.menuBarIcon" = "メニューバーアイコン";
 "settings.quickPanelPosition.windowCenter" = "アクティブウィンドウの中央";
 "settings.quickPanelPosition.screenCenter" = "画面中央";
+"settings.quickPanelPresentation" = "クイックパネルのスタイル";
+"settings.quickPanelPresentation.window" = "ウィンドウ";
+"settings.quickPanelPresentation.shelf" = "エッジバー";
+"settings.quickPanelShelfEdge" = "エッジバーの位置";
+"settings.quickPanelShelfEdge.auto" = "入力位置を避ける";
+"settings.quickPanelShelfEdge.bottom" = "画面下部";
+"settings.quickPanelShelfEdge.top" = "画面上部";
+"shelf.card.chars" = "%d 文字";
+"shelf.card.files" = "%d 個のファイル";
+"shelf.peek.open" = "プレビュー";
+"shelf.peek.close" = "閉じる";
+"shelfIntro.title" = "クイックパネルの新スタイル：エッジバー";
+"shelfIntro.subtitle" = "カードが画面の端に横並びで表示され、入力中の位置を避けて現れます。";
+"shelfIntro.avoid.title" = "入力位置を避ける";
+"shelfIntro.avoid.detail" = "通常は下から表示し、入力位置が隠れる場合は上から表示";
+"shelfIntro.cards.title" = "内容に合わせたカード";
+"shelfIntro.cards.detail" = "横長の画像は広く、縦長は狭く、短いテキストは大きく表示";
+"shelfIntro.order.title" = "順番に貼り付け";
+"shelfIntro.order.detail" = "スペースで選択し、Return で選んだ順に貼り付け";
+"shelfIntro.path" = "あとで切り替える場所：";
+"shelfIntro.keep" = "このまま";
+"shelfIntro.try" = "エッジバーを試す";
+"shelfIntro.scene.caretLow" = "入力位置が下 → 上から表示";
+"shelfIntro.scene.caretHigh" = "入力位置が上 → 下から表示";
 "settings.quickPanelTargetScreen" = "対象画面";
 "settings.quickPanelTargetScreen.active" = "アクティブ画面";
 "settings.quickPanelTargetScreen.specified" = "指定画面";
@@ -271,28 +295,28 @@
 "help.tip.search" = "検索ボックスに入力して即座にクリップを検索";
 
 /* Update */
-"update.available.title" = "PasteMemoの新しいバージョンが利用可能です！";
-"update.available.beta.title" = "PasteMemoの新しいベータ版が利用可能です";
 "update.beta.warning" = "ベータ版は不安定な場合があります。インストール前に重要なデータをバックアップしてください。";
-"update.available.message" = "PasteMemo %@ が利用可能です — 現在のバージョンは %@ です。今すぐダウンロードしますか？";
 "update.skip" = "このバージョンをスキップ";
-"update.remind_later" = "後で通知";
 "update.install" = "アップデートをインストール";
-"update.downloading" = "アップデートをダウンロード中...";
-"update.ready" = "インストール準備完了";
 "update.install_restart" = "インストールして再起動";
 "update.cancel" = "キャンセル";
 "update.check_failed" = "アップデートの確認に失敗しました";
-"update.check_failed.hint" = "最新バージョンの情報を取得できませんでした。ネットワーク接続を確認して再試行するか、以下のページから手動でダウンロードしてください：";
 "update.check_failed.github" = "GitHub ダウンロード";
-"update.check_failed.gitee" = "Gitee ダウンロード";
-"update.check_failed.cancel" = "キャンセル";
-"update.no_updates" = "最新版です！";
-"update.no_updates.message" = "PasteMemo %@ は最新バージョンです。";
 "update.download_error" = "ダウンロード失敗";
 "update.dmg_error" = "アップデート失敗";
 "update.dmg_error.message" = "ダウンロードしたディスクイメージが破損しています。再度ダウンロードしてください。";
 "update.download_error.incomplete" = "ダウンロードが未完了または中断されました。ネットワークを確認して再試行してください。";
+"menu.installUpdate" = "%@ にアップデート…";
+"update.notify.available.title" = "PasteMemo %@ が利用可能です";
+"update.notify.installed.title" = "PasteMemo %@ にアップデートしました";
+"update.check" = "アップデートを確認";
+"update.status.checking" = "アップデートを確認中…";
+"update.status.upToDate" = "PasteMemo は最新です";
+"update.status.currentVersion" = "現在のバージョン %@";
+"update.status.lastChecked" = "最終確認：%@";
+"update.status.downloaded" = "ダウンロード済み";
+"update.status.downloaded.auto" = "ダウンロード済み。Mac を使っていないときに自動でインストールします。";
+"update.section.notes" = "アップデート内容";
 
 /* About */
 "about.description" = "macOS向けスマートクリップボードマネージャー";
@@ -306,6 +330,10 @@
 "settings.ignoredApps.selectApp" = "無視するアプリを選択";
 "settings.ignoredApps.running" = "実行中のアプリ";
 "settings.ignoredApps.browse" = "アプリケーションを参照…";
+"settings.terminalApps" = "ターミナル";
+"settings.terminalApps.hint" = "ファイルや画像はフルパスでペーストします。";
+"settings.terminalApps.empty" = "ターミナルはありません";
+"settings.terminalApps.selectApp" = "ターミナルアプリを選択";
 
 /* Sensitive Content */
 "sensitive.masked" = "••••••••";
@@ -564,12 +592,6 @@
 "relay.split" = "分割";
 "relay.addToQueue" = "リレーキューに追加";
 "relay.splitAndRelay" = "分割してリレー";
-"relay.split.title" = "キューに分割";
-"relay.split.delimiter" = "区切り文字";
-"relay.split.customPlaceholder" = "区切り文字を入力...";
-"relay.split.confirm" = "分割";
-"relay.split.preview" = "%d 件に分割されます";
-"relay.split.noResult" = "区切り文字が見つかりません";
 "relay.delimiter.newline" = "改行";
 "relay.delimiter.comma" = "カンマ (,)";
 "relay.delimiter.chineseComma" = "読点 (、)";
@@ -808,6 +830,7 @@
 "automation.ai.error.cliBadOutput" = "出力に %@ フィールドがありません";
 "automation.builtIn.aiTranslate" = "AI：中国語⇄英語 翻訳";
 "automation.builtIn.aiTidy" = "AI：テキスト整理";
+"automation.builtIn.plainText" = "プレーンテキストに変換";
 "settings.aiService" = "AIサービス";
 "settings.aiService.provider" = "プロバイダ";
 "settings.aiService.preset.custom" = "カスタム";
@@ -963,6 +986,8 @@
 "settings.updateCheckInterval.72h" = "3日ごと";
 "settings.includeBetaChannel" = "Beta チャンネルに参加";
 "settings.includeBetaChannel.hint" = "新機能をいち早く試せます。不安定な場合があります。安定版が出ると自動的に更新されます。";
+"settings.autoInstallUpdates" = "アップデートを自動的にインストール";
+"settings.autoInstallUpdates.hint" = "Mac を使っていないあいだにバックグラウンドでインストールし、PasteMemo を再起動します。";
 "analytics.consent.title" = "使用統計";
 "analytics.consent.message" = "PasteMemo の改善のため匿名使用統計を送信しますか？アプリバージョン、システム言語、macOS バージョンが含まれます。個人情報は収集されません。設定 → プライバシーでいつでも変更できます。";
 "analytics.consent.allow" = "許可";
@@ -1204,6 +1229,7 @@
 "automation.condition.range.max" = "最大";
 "automation.condition.range.any" = "制限なし";
 "automation.condition.isPinned" = "ピン留め済み";
+"automation.condition.hasRichText" = "書式あり";
 "automation.condition.isSensitive" = "機密としてマーク済み";
 "automation.condition.inGroup" = "グループが";
 "automation.condition.inGroup.any" = "いずれかのグループ";
@@ -1288,3 +1314,30 @@
 "inspector.timestamp.copyISO" = "ISO 8601 をコピー";
 "inspector.url.clean" = "トラッキング除去";
 "inspector.url.decode" = "URL デコード";
+
+// 拆分 / 撤销
+"action.split" = "分割";
+"split.rule.auto" = "自動";
+"split.rule.line" = "行ごと";
+"split.rule.paragraph" = "段落ごと";
+"split.rule.numbered" = "番号ごと";
+"split.rule.delimiter" = "区切り文字";
+"split.rule.regex" = "正規表現";
+"split.switchRule" = "ルールを切り替え";
+"split.stripNumbering" = "番号を除去";
+"split.delimiter.chineseComma" = "読点（、）";
+"split.delimiter.comma" = "カンマ";
+"split.delimiter.semicolon" = "セミコロン";
+"split.delimiter.pipe" = "縦線";
+"split.delimiter.tab" = "Tab";
+"split.delimiter.custom" = "カスタム";
+"split.regex.placeholder" = "正規表現";
+"split.regex.hint" = "一致した位置で分割、^ $ は行頭・行末に一致";
+"split.regex.invalid" = "正規表現が正しくありません";
+"split.single" = "1 つしかありません";
+"split.tooMany" = "%d 件を超えています";
+"split.confirm" = "%d 件に分割";
+"split.undo.toast" = "%d 件に分割しました";
+"merge.undo.toast" = "%d 件を結合しました";
+"rule.undo.toast" = "「%@」を実行しました";
+"edit.undo.toast" = "保存しました";

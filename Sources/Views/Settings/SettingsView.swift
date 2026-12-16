@@ -9,6 +9,7 @@ struct SettingsSidebar: View {
     @EnvironmentObject private var nav: SettingsNavigationModel
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var hoveredCategory: SettingsCategory?
+    @ObservedObject private var updater = UpdateChecker.shared
 
     var body: some View {
         ScrollView {
@@ -54,6 +55,14 @@ struct SettingsSidebar: View {
                 .font(.system(size: 13, weight: isSelected ? .medium : .regular))
                 .foregroundStyle(activeHighlight ? Color.white : Color.primary)
             Spacer(minLength: 0)
+            // 有新版本：「软件更新」行尾挂红底「1」，同系统设置「通用」那行的更新角标
+            if category == .update && updater.updateAvailable {
+                Text("1")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 17, minHeight: 17)
+                    .background(Circle().fill(Color.red))
+            }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
@@ -126,6 +135,7 @@ struct SettingsDetail: View {
         case .statistics: StorageStatisticsView()
         case .data: DataPane()
         case .sponsor: SponsorTab()
+        case .update: UpdatePane()
         case .about: AboutTab()
         }
     }
@@ -136,7 +146,7 @@ struct SettingsDetail: View {
 enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     case general, appearance, quickPanel, preview
     case shortcuts, privacy, aiAgents, aiService, automation, templates, statistics, data
-    case sponsor, about
+    case sponsor, update, about
 
     var id: String { rawValue }
 
@@ -149,7 +159,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
     static let dataPrivacyGroup: [SettingsCategory] = [.privacy, .statistics, .data]
 
     /// 应用信息。
-    static let aboutGroup: [SettingsCategory] = [.sponsor, .about]
+    static let aboutGroup: [SettingsCategory] = [.update, .sponsor, .about]
 
     var titleKey: String {
         switch self {
@@ -166,6 +176,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
         case .statistics: return "stats.storage.title"
         case .data: return "dataPorter.section"
         case .sponsor: return "settings.sponsor"
+        case .update: return "settings.update"
         case .about: return "settings.about"
         }
     }
@@ -185,6 +196,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
         case .statistics: return "chart.bar.xaxis"
         case .data: return "externaldrive"
         case .sponsor: return "heart"
+        case .update: return "arrow.down.circle"
         case .about: return "info.circle"
         }
     }
@@ -207,6 +219,7 @@ extension SettingsCategory {
         case .privacy: return .blue
         case .data: return .green
         case .sponsor: return .red
+        case .update: return .cyan
         case .about: return .gray
         }
     }
@@ -358,6 +371,8 @@ struct GeneralPane: View {
                     showLanguageRestartAlert()
                 }
             }
+
+            TerminalAppsSection()
 
             Section(L10n.tr("settings.sound")) {
                 Toggle(L10n.tr("settings.sound.enabled"), isOn: $soundEnabled)
@@ -690,6 +705,12 @@ struct QuickPanelPane: View {
     @AppStorage(QuickPanelPositionSettings.modeKey) private var quickPanelPositionMode = QuickPanelPositionMode.screenCenter.rawValue
     @AppStorage(QuickPanelPositionSettings.screenTargetKey) private var quickPanelScreenTarget = QuickPanelScreenTarget.active.rawValue
     @AppStorage(QuickPanelPositionSettings.specifiedScreenIDKey) private var quickPanelSpecifiedScreenID = ""
+    @AppStorage(QuickPanelSettings.presentationKey) private var quickPanelPresentation = QuickPanelPresentation.window.rawValue
+    @AppStorage(QuickPanelSettings.shelfEdgeKey) private var quickPanelShelfEdge = QuickPanelShelfEdge.auto.rawValue
+
+    private var isShelfPresentation: Bool {
+        QuickPanelPresentation(rawValue: quickPanelPresentation) == .shelf
+    }
 
     private var screenOptions: [ScreenOption] { ScreenLocator.options() }
     private var currentPositionMode: QuickPanelPositionMode {
@@ -709,17 +730,32 @@ struct QuickPanelPane: View {
     var body: some View {
         Form {
             Section(L10n.tr("settings.display")) {
+                Picker(L10n.tr("settings.quickPanelPresentation"), selection: $quickPanelPresentation) {
+                    ForEach(QuickPanelPresentation.allCases, id: \.rawValue) { option in
+                        Text(L10n.tr(option.titleKey)).tag(option.rawValue)
+                    }
+                }
+                if isShelfPresentation {
+                    Picker(L10n.tr("settings.quickPanelShelfEdge"), selection: $quickPanelShelfEdge) {
+                        ForEach(QuickPanelShelfEdge.allCases, id: \.rawValue) { option in
+                            Text(L10n.tr(option.titleKey)).tag(option.rawValue)
+                        }
+                    }
+                }
                 Picker(L10n.tr("settings.quickPanelSecondaryRow"), selection: $quickPanelSecondaryRow) {
                     ForEach(QuickPanelSecondaryRow.allCases, id: \.rawValue) { option in
                         Text(L10n.tr(option.titleKey)).tag(option.rawValue)
                     }
                 }
-                Picker(L10n.tr("settings.imageLayout"), selection: $quickPanelImageLayout) {
-                    ForEach(QuickPanelImageLayout.allCases, id: \.rawValue) { option in
-                        Text(L10n.tr(option.titleKey)).tag(option.rawValue)
+                // 贴边条里图片本来就按原比例排成卡片，列表 / 瀑布流的选择对它不起作用
+                if !isShelfPresentation {
+                    Picker(L10n.tr("settings.imageLayout"), selection: $quickPanelImageLayout) {
+                        ForEach(QuickPanelImageLayout.allCases, id: \.rawValue) { option in
+                            Text(L10n.tr(option.titleKey)).tag(option.rawValue)
+                        }
                     }
                 }
-                if QuickPanelImageLayout(rawValue: quickPanelImageLayout) == .grid {
+                if !isShelfPresentation, QuickPanelImageLayout(rawValue: quickPanelImageLayout) == .grid {
                     Picker(L10n.tr("settings.imageGridDensity"), selection: $quickPanelImageGridDensity) {
                         ForEach(QuickPanelImageGridDensity.allCases, id: \.rawValue) { option in
                             Text(L10n.tr(option.titleKey)).tag(option.rawValue)
@@ -731,63 +767,66 @@ struct QuickPanelPane: View {
                         Text(L10n.tr("settings.previewFontSize.points", size)).tag(size)
                     }
                 }
-                HStack {
-                    Text(L10n.tr("settings.quickPanelPosition"))
-                    Spacer()
-                    Menu {
-                        positionMenuItem(
-                            title: L10n.tr(QuickPanelPositionMode.cursor.titleKey),
-                            isSelected: currentPositionMode == .cursor
-                        ) {
-                            selectQuickPanelPosition(.cursor)
-                        }
-
-                        positionMenuItem(
-                            title: L10n.tr(QuickPanelPositionMode.menuBarIcon.titleKey),
-                            isSelected: currentPositionMode == .menuBarIcon
-                        ) {
-                            selectQuickPanelPosition(.menuBarIcon)
-                        }
-
-                        positionMenuItem(
-                            title: L10n.tr(QuickPanelPositionMode.windowCenter.titleKey),
-                            isSelected: currentPositionMode == .windowCenter
-                        ) {
-                            selectQuickPanelPosition(.windowCenter)
-                        }
-
-                        Menu(L10n.tr(QuickPanelPositionMode.screenCenter.titleKey)) {
+                // 贴边条的位置由「贴边条位置」决定
+                if !isShelfPresentation {
+                    HStack {
+                        Text(L10n.tr("settings.quickPanelPosition"))
+                        Spacer()
+                        Menu {
                             positionMenuItem(
-                                title: L10n.tr("settings.quickPanelTargetScreen.active"),
-                                isSelected: currentPositionMode == .screenCenter && currentScreenTarget == .active
+                                title: L10n.tr(QuickPanelPositionMode.cursor.titleKey),
+                                isSelected: currentPositionMode == .cursor
                             ) {
-                                selectQuickPanelPosition(.screenCenter, screenTarget: .active)
+                                selectQuickPanelPosition(.cursor)
                             }
 
-                            ForEach(screenOptions) { screen in
+                            positionMenuItem(
+                                title: L10n.tr(QuickPanelPositionMode.menuBarIcon.titleKey),
+                                isSelected: currentPositionMode == .menuBarIcon
+                            ) {
+                                selectQuickPanelPosition(.menuBarIcon)
+                            }
+
+                            positionMenuItem(
+                                title: L10n.tr(QuickPanelPositionMode.windowCenter.titleKey),
+                                isSelected: currentPositionMode == .windowCenter
+                            ) {
+                                selectQuickPanelPosition(.windowCenter)
+                            }
+
+                            Menu(L10n.tr(QuickPanelPositionMode.screenCenter.titleKey)) {
                                 positionMenuItem(
-                                    title: screen.name,
-                                    isSelected: currentPositionMode == .screenCenter
-                                        && currentScreenTarget == .specified
-                                        && quickPanelSpecifiedScreenID == screen.id
+                                    title: L10n.tr("settings.quickPanelTargetScreen.active"),
+                                    isSelected: currentPositionMode == .screenCenter && currentScreenTarget == .active
                                 ) {
-                                    selectQuickPanelPosition(.screenCenter, screenTarget: .specified, screenID: screen.id)
+                                    selectQuickPanelPosition(.screenCenter, screenTarget: .active)
+                                }
+
+                                ForEach(screenOptions) { screen in
+                                    positionMenuItem(
+                                        title: screen.name,
+                                        isSelected: currentPositionMode == .screenCenter
+                                            && currentScreenTarget == .specified
+                                            && quickPanelSpecifiedScreenID == screen.id
+                                    ) {
+                                        selectQuickPanelPosition(.screenCenter, screenTarget: .specified, screenID: screen.id)
+                                    }
                                 }
                             }
-                        }
 
-                        positionMenuItem(
-                            title: L10n.tr(QuickPanelPositionMode.remembered.titleKey),
-                            isSelected: currentPositionMode == .remembered
-                        ) {
-                            selectQuickPanelPosition(.remembered)
+                            positionMenuItem(
+                                title: L10n.tr(QuickPanelPositionMode.remembered.titleKey),
+                                isSelected: currentPositionMode == .remembered
+                            ) {
+                                selectQuickPanelPosition(.remembered)
+                            }
+                        } label: {
+                            Text(currentPositionTitle)
+                                .foregroundStyle(.primary)
                         }
-                    } label: {
-                        Text(currentPositionTitle)
-                            .foregroundStyle(.primary)
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
                 }
 
             }
@@ -1298,7 +1337,6 @@ struct AutomationTab: View {
             automationContent
         }
         .formStyle(.grouped)
-        .scrollDisabled(true)
     }
 
     private var automationContent: some View {
@@ -1377,18 +1415,12 @@ struct SponsorTab: View {
             }
         }
         .formStyle(.grouped)
-        .scrollDisabled(true)
     }
 }
 
 // MARK: - About Tab
 
 struct AboutTab: View {
-    @ObservedObject private var updateChecker = UpdateChecker.shared
-    @AppStorage("autoCheckUpdates") private var autoCheckUpdates = true
-    @AppStorage("updateCheckInterval") private var updateCheckInterval = 24
-    @AppStorage("includeBetaChannel") private var includeBetaChannel = false
-
     var body: some View {
         Form {
             Section {
@@ -1414,42 +1446,6 @@ struct AboutTab: View {
                     Spacer()
                     Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
                         .foregroundStyle(.secondary)
-                }
-                Button(L10n.tr("menu.checkForUpdates")) {
-                    Task { await updateChecker.checkForUpdates(userInitiated: true) }
-                }
-                .disabled(updateChecker.isChecking)
-                Toggle(L10n.tr("settings.autoCheckUpdates"), isOn: $autoCheckUpdates)
-                    .onChange(of: autoCheckUpdates) {
-                        if autoCheckUpdates {
-                            updateChecker.startPeriodicChecks()
-                        } else {
-                            updateChecker.stopPeriodicChecks()
-                        }
-                    }
-                if autoCheckUpdates {
-                    Picker(L10n.tr("settings.updateCheckInterval"), selection: $updateCheckInterval) {
-                        Text(L10n.tr("settings.updateCheckInterval.6h")).tag(6)
-                        Text(L10n.tr("settings.updateCheckInterval.12h")).tag(12)
-                        Text(L10n.tr("settings.updateCheckInterval.24h")).tag(24)
-                        Text(L10n.tr("settings.updateCheckInterval.72h")).tag(72)
-                    }
-                    .onChange(of: updateCheckInterval) {
-                        updateChecker.startPeriodicChecks()
-                    }
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(L10n.tr("settings.includeBetaChannel"), isOn: $includeBetaChannel)
-                        .onChange(of: includeBetaChannel) {
-                            // Switching channels should give immediate feedback —
-                            // wait-for-next-poll feels broken. Treat as a user-
-                            // initiated check so dev builds also run it.
-                            Task { await updateChecker.checkForUpdates(userInitiated: true) }
-                        }
-                    Text(L10n.tr("settings.includeBetaChannel.hint"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -1477,6 +1473,5 @@ struct AboutTab: View {
             }
         }
         .formStyle(.grouped)
-        .scrollDisabled(true)
     }
 }
