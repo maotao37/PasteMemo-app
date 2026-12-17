@@ -474,13 +474,21 @@ struct QuickPanelView: View {
         .onChange(of: showsShelfPeek) { syncShelfPeek() }
         .onChange(of: lastNavigatedID) { if showsShelfPeek { syncShelfPeek() } }
         .onChange(of: isOnSecondaryPage) {
-            // 进编辑 / 拆分页面就收起预览：编辑完回到条上时不该自己再弹出来
-            if isOnSecondaryPage { showsShelfPeek = false }
+            // 进编辑 / 拆分页面就收起预览和快捷键展开条：编辑完回到条上时不该自己再弹出来
+            if isOnSecondaryPage {
+                showsShelfPeek = false
+                if layoutState.isShelf { showAllShortcuts = false }
+            }
             // 贴边条进编辑 / 拆分页面时临时长高，退出时收回
             if layoutState.isShelf {
-                QuickPanelWindowController.shared.setShelfExpanded(isOnSecondaryPage)
+                QuickPanelWindowController.shared.setShelfExpanded(isOnSecondaryPage, showsShortcuts: showAllShortcuts)
             }
             syncShelfPeek()
+        }
+        .onChange(of: showAllShortcuts) {
+            if layoutState.isShelf, !isOnSecondaryPage {
+                QuickPanelWindowController.shared.setShelfExpanded(false, showsShortcuts: showAllShortcuts)
+            }
         }
     }
 
@@ -494,9 +502,15 @@ struct QuickPanelView: View {
             // 再只滚到「选中行刚好可见」，看着像条目跳了位置。
             VStack(spacing: 0) {
             if layoutState.isShelf {
-                // 贴边条：一行顶栏 + 横向卡片，没有底栏
+                // 贴边条：顶栏 + 卡片横条（模板页签下展示模板列表）+ 统一底栏
                 shelfHeader
-                if filteredItems.isEmpty {
+                if isTemplateFilterActive {
+                    QuickTemplatePane(
+                        templates: allTemplates,
+                        searchText: $searchText,
+                        coordinator: templatePaneCoordinator
+                    )
+                } else if filteredItems.isEmpty {
                     emptyStateView
                 } else {
                     shelfStrip
@@ -555,10 +569,7 @@ struct QuickPanelView: View {
                 }
             }
             } // ZStack: list / editor
-            // 贴边条平时没有底栏；编辑 / 拆分页面的按键还在底栏里，进页面时才显示
-            if !layoutState.isShelf || isOnSecondaryPage {
-                footerBar
-            }
+            footerBar
         }
         .sheet(item: $saveAsTemplateDraft) { draft in
             SaveAsTemplateSheet(draft: draft)
@@ -615,6 +626,7 @@ struct QuickPanelView: View {
         // needsRefresh、下次打开时 refreshIfNeeded 消费）形同虚设。
         store.isActive = false
         showsShelfPeek = false
+        if layoutState.isShelf { showAllShortcuts = false }
         ShelfPeekPanel.shared.hide()
         // 关闭前清空 "/" 触发的分组建议及相关状态，避免下次打开首帧闪现
         searchText = ""
@@ -652,6 +664,7 @@ struct QuickPanelView: View {
         commandHoldTask?.cancel()
         showsShortcutNumbers = false
         showsShelfPeek = false
+        if layoutState.isShelf { showAllShortcuts = false }
         // 拖拽切标签的途中被 Esc / 失焦关掉面板时手势收不到 onEnded，
         // 残留的拖拽位置会让下次打开滑块停在没被选中的标签上、还是鼓大的。
         tabDragX = nil
@@ -876,10 +889,10 @@ struct QuickPanelView: View {
     /// Tallest the `/` suggestion dropdown is allowed to get; beyond this it scrolls.
     private static let suggestionsMaxHeight: CGFloat = 280
 
-    /// 贴边条只有 214 高：浮层收在条里（顶栏下沿到条底留 8pt），放不下的在浮层里滚动
+    /// 贴边条浮层收在卡片区内（顶栏 44 与底栏 46 之间留出边距），放不下的在浮层里滚动
     private var suggestionsMaxHeight: CGFloat {
         guard layoutState.isShelf else { return Self.suggestionsMaxHeight }
-        return ShelfPlacement.height - 42 - 8 - 12
+        return max(100, ShelfPlacement.height - 44 - 46 - 14)
     }
 
     @ViewBuilder
@@ -1234,19 +1247,7 @@ struct QuickPanelView: View {
 
             pinButton
 
-            Text("\(store.totalCount)")
-                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 28, minHeight: 24)
-                .padding(.horizontal, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-                        )
-                )
+            totalCountBadge
         }
         // 固定一个比最高 pill 略大的行高，pill 出现/消失时 HStack 不会撑高，
         // 搜索图标、下方 tabBar 都不会上下跳动
@@ -1296,6 +1297,23 @@ struct QuickPanelView: View {
         }
     }
 
+    /// 搜索栏和贴边条顶栏共用的条目总数徽章
+    private var totalCountBadge: some View {
+        Text("\(store.totalCount)")
+            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+            .foregroundStyle(.secondary)
+            .frame(minWidth: 28, minHeight: 24)
+            .padding(.horizontal, 7)
+            .background(
+                RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
+                    .fill(Color.primary.opacity(0.05))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
+                    )
+            )
+    }
+
     @ViewBuilder
     private var tabBar: some View {
         // macOS 26 用 Liquid Glass 的自定义控件 API。注意：`.pickerStyle(.segmented)`
@@ -1304,9 +1322,20 @@ struct QuickPanelView: View {
         // 内容区里的原生分段控件拿到的仍是老的扁平样式。
         if #available(macOS 26.0, *) {
             if layoutState.isShelf {
-                // 贴边条：顶栏够宽，标签一般放得下，不套横向滚动视图，胶囊在顶栏里直接居中。
-                // （标签曾经被挤到贴着卡片，原因是外面套的 NonDraggableArea，见 shelfHeader）
-                tabCapsule
+                // 贴边条：放得下时居中展示，分组/分类较多导致溢出时自动切换为横向滚动
+                ViewThatFits(in: .horizontal) {
+                    tabCapsule
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            tabCapsule
+                        }
+                        .onChange(of: selectedFilter) {
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                proxy.scrollTo(selectedFilter, anchor: nil)
+                            }
+                        }
+                    }
+                }
             } else {
             // ScrollViewReader + onChange：窄窗口下标签溢出时，无论切换来源
             // （Tab 键、方向键、鼠标点击、`/` 命令）都让选中标签滚入可见区。
@@ -1339,8 +1368,8 @@ struct QuickPanelView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .padding(.horizontal, 18)
-            .padding(.bottom, 12)
+            .padding(.horizontal, layoutState.isShelf ? 0 : 18)
+            .padding(.bottom, layoutState.isShelf ? 0 : 12)
         }
     }
 
@@ -1742,28 +1771,19 @@ struct QuickPanelView: View {
     }
 
     private var shelfTrailing: some View {
-        HStack(spacing: 12) {
-            if selectedItemIDs.count > 1 || isPicking {
-                Text(L10n.tr("quick.multiSelected", selectedItemIDs.count))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                footerKey("↵", quickPanelAutoPaste ? (isTargetFinder ? L10n.tr("quick.saveToFolder") : L10n.tr("quick.batchPaste")) : L10n.tr("action.copy"))
-            } else {
-                pasteTargetLabel
-                footerKey(shelfPeekKey(opening: !showsShelfPeek), L10n.tr(showsShelfPeek ? "shelf.peek.close" : "shelf.peek.open"))
+        HStack(spacing: 10) {
+            if !isTemplateFilterActive, shelfPeekItem != nil {
+                Button {
+                    showsShelfPeek.toggle()
+                } label: {
+                    footerKey(shelfPeekKey(opening: !showsShelfPeek), L10n.tr(showsShelfPeek ? "shelf.peek.close" : "shelf.peek.open"))
+                }
+                .buttonStyle(.plain)
+                .modifier(HoverHighlight())
+                .pointerCursor()
             }
-            // 点一下等同按 ⌘K，写法同窗口形态底栏
-            Button {
-                if !showCommandPalette, CommandPalettePanel.shared.wasJustClosedByClick { return }
-                showCommandPalette.toggle()
-                if showCommandPalette { isSearchFocused = false }
-            } label: {
-                footerKey("⌘K", L10n.tr("cmd.title"))
-            }
-            .buttonStyle(.plain)
-            .modifier(HoverHighlight())
-            .pointerCursor()
             pinButton
+            totalCountBadge
         }
         .fixedSize()
     }
@@ -1836,9 +1856,21 @@ struct QuickPanelView: View {
             Rectangle()
                 .fill(Color.primary.opacity(0.08))
                 .frame(height: 0.5)
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Spacer()
                 footerKey("↵", primaryFooterLabel(for: item))
+                if quickPanelAutoPaste,
+                   !(item.pasteableImageData != nil && canPasteToFinderFolder),
+                   !canSaveTextToFolder {
+                    footerKey("⇧↵", L10n.tr("quick.pasteNewLine"))
+                }
+                footerKey("⌥↵", L10n.tr("cmd.pasteAsFile"))
+                if let cmdEnterLabel = cmdEnterFooterLabel(for: item) {
+                    footerKey("⌘↵", cmdEnterLabel)
+                }
+                if item.isSensitive {
+                    footerKey("⌥", L10n.tr("sensitive.peek"))
+                }
                 if canEdit(item) { footerKey("⌘E", L10n.tr("action.edit")) }
                 footerKey("⌘K", L10n.tr("cmd.title"))
                 footerKey(shelfPeekKey(opening: false), L10n.tr("shelf.peek.close"))
@@ -2377,8 +2409,17 @@ struct QuickPanelView: View {
             // Expandable shortcuts panel
             if showAllShortcuts, !isOnSecondaryPage {
                 WrappingHStack(spacing: 12, lineSpacing: 6, alignment: .trailing) {
-                    footerKey("←→", L10n.tr("quick.switchType"))
-                    footerKey("↑↓", L10n.tr("quick.navigate"))
+                    if layoutState.isShelf {
+                        footerKey("←→", L10n.tr("quick.navigate"))
+                        footerKey("⇥", L10n.tr("quick.switchType"))
+                        if !isTemplateFilterActive {
+                            footerKey("↑↓", L10n.tr(showsShelfPeek ? "shelf.peek.close" : "shelf.peek.open"))
+                            footerKey("␣", L10n.tr("shelfIntro.order.title"))
+                        }
+                    } else {
+                        footerKey("←→", L10n.tr("quick.switchType"))
+                        footerKey("↑↓", L10n.tr("quick.navigate"))
+                    }
                     footerKey("⌘O", cmdOFooterLabel)
                     footerKey("⌘E", L10n.tr("action.edit"))
                     footerKey("⌘T", isPanelPinned ? L10n.tr("quickPanel.unpin") : L10n.tr("quickPanel.pin"))
@@ -2405,13 +2446,20 @@ struct QuickPanelView: View {
 
             // Main footer bar
             HStack(spacing: 0) {
-                pasteTargetLabel
+                HStack(spacing: 10) {
+                    if layoutState.isShelf, !isTemplateFilterActive, (selectedItemIDs.count > 1 || isPicking) {
+                        Text(L10n.tr("quick.multiSelected", selectedItemIDs.count))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    pasteTargetLabel
+                }
                 Spacer()
                 HStack(spacing: 10) {
                     // 底栏动作全部收进一颗玻璃胶囊，直接落在面板玻璃上——底栏本身
                     // 没有背景条和分隔线。
                     HStack(spacing: 10) {
-                        let compact = !layoutState.shouldShowPreview
+                        let compact = !layoutState.isShelf && !layoutState.shouldShowPreview
                         if let editing = activeEditingItem {
                             editingFooterKeys(for: editing)
                         } else if activeSplitItem != nil, let session = splitSession {
@@ -2421,6 +2469,35 @@ struct QuickPanelView: View {
                                 onRelay: { relaySplit() },
                                 onCancel: { endSplit(refocusSearch: true) }
                             )
+                        } else if isTemplateFilterActive {
+                            footerKey("↵", quickPanelAutoPaste ? L10n.tr("quick.pasteAction") : L10n.tr("action.copy"))
+                            if !compact, quickPanelAutoPaste {
+                                footerKey("⌘↵", L10n.tr("action.copy"))
+                            }
+                            footerKey("esc", L10n.tr("quick.close"))
+
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.15)) {
+                                    showAllShortcuts.toggle()
+                                }
+                            } label: {
+                                Image(systemName: showAllShortcuts ? "keyboard.chevron.compact.down" : "keyboard")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .modifier(GlassIconButton())
+                            .pointerCursor()
+
+                            Button {
+                                handleDismiss()
+                                AppAction.shared.openSettings?()
+                            } label: {
+                                Image(systemName: "gearshape")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .modifier(GlassIconButton())
+                            .pointerCursor()
                         } else {
                         if isMultiSelected {
                             footerKey("↵", quickPanelAutoPaste ? (isTargetFinder ? L10n.tr("quick.saveToFolder") : L10n.tr("quick.batchPaste")) : L10n.tr("action.copy"))
@@ -2501,7 +2578,8 @@ struct QuickPanelView: View {
         }
         // 水平 padding 提到 VStack 上，展开区和主动作条才会左右对齐
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.top, layoutState.isShelf ? 2 : 10)
+        .padding(.bottom, 10)
         .modifier(FooterGlassContainer())
     }
 
@@ -2532,7 +2610,7 @@ struct QuickPanelView: View {
             return L10n.tr("quick.saveToFolder")
         }
 
-        if [.text, .code, .color, .email, .phone, .link].contains(item.contentType) {
+        if [.text, .code, .color, .email, .phone, .link, .mixed].contains(item.contentType) {
             return quickPanelAutoPaste ? L10n.tr("action.pasteAsPlainText") : L10n.tr("cmd.copyAsPlainText")
         }
 
@@ -2800,18 +2878,22 @@ struct QuickPanelView: View {
                         return nil
                     }
                     if let item = currentItem, item.contentType != .color {
-                        handleCommandAction(.cmdEnter(
-                            label: cmdEnterPaletteLabel(for: item), hasKey: true
-                        ))
+                        handleCommandAction(
+                            .cmdEnter(label: cmdEnterPaletteLabel(for: item), hasKey: true),
+                            forceNewLine: hasOption
+                        )
                         return nil
                     }
                     if isMultiSelected {
-                        handleCommandAction(.cmdEnter(label: L10n.tr("cmd.pasteAsPlainText"), hasKey: true))
+                        handleCommandAction(
+                            .cmdEnter(label: L10n.tr("cmd.pasteAsPlainText"), hasKey: true),
+                            forceNewLine: hasOption
+                        )
                         return nil
                     }
                     return event
                 case 9:
-                    handleCommandAction(.paste)
+                    handleCommandAction(hasOption ? .pasteWithNewLine : .paste)
                     return nil
                 default:
                     return event
@@ -2842,7 +2924,7 @@ struct QuickPanelView: View {
                 case 126: // Up
                     groupSuggestionIndex = groupSuggestionIndex <= 0 ? total - 1 : groupSuggestionIndex - 1
                     return nil
-                case 36: // Enter
+                case 36, 76: // Enter / 小键盘 Enter
                     if groupSuggestionIndex >= 0, groupSuggestionIndex < total {
                         let groups = currentSuggestionGroups
                         let types = currentSuggestionTypes
@@ -2881,8 +2963,9 @@ struct QuickPanelView: View {
             }
 
             // 贴边条：←→ 在卡片间移动（分类改用 ⇥ 切）；空格勾选；挑选中 esc 先取消勾选。
-            // ↑↓ 留给朝屏幕中间展开的预览（第 3 批），这里先吃掉，不落到列表的上下移动。
-            if layoutState.isShelf {
+            // ↑↓ 留给朝屏幕中间展开的预览，这里先吃掉，不落到列表的上下移动。
+            // 模板页签下展示的是垂直模板列表，不走贴边卡片导航。
+            if layoutState.isShelf, !isTemplateFilterActive {
                 switch Int(event.keyCode) {
                 case 123, 124:
                     let delta = event.keyCode == 123 ? -1 : 1
@@ -2956,13 +3039,21 @@ struct QuickPanelView: View {
             case 124: switchType(1); return nil
             case 45:
                 if hasControl {
-                    moveSelection(1, extendSelection: hasShift)
+                    if layoutState.isShelf && !hasShift {
+                        shelfMove(1)
+                    } else {
+                        moveSelection(1, extendSelection: hasShift)
+                    }
                     return nil
                 }
                 return event
             case 35:
                 if hasControl && !hasCmd {
-                    moveSelection(-1, extendSelection: hasShift)
+                    if layoutState.isShelf && !hasShift {
+                        shelfMove(-1)
+                    } else {
+                        moveSelection(-1, extendSelection: hasShift)
+                    }
                     return nil
                 }
                 return event
@@ -3052,7 +3143,7 @@ struct QuickPanelView: View {
             case 31:
                 if hasCmd { handleOpenLink(); return nil }
                 return event
-            case 36:
+            case 36, 76:
                 // Let IME confirm its candidate before handling Enter
                 if let textView = event.window?.firstResponder as? NSTextView,
                    textView.hasMarkedText() {
@@ -3118,7 +3209,7 @@ struct QuickPanelView: View {
         // 填写输入框持焦时字母与箭头留给输入框；Enter 粘贴、Tab 跳下一格
         if coordinator.textInputActive {
             switch keyCode {
-            case 36 where !hasOption && !hasControl:
+            case 36 where !hasOption && !hasControl, 76 where !hasOption && !hasControl:
                 coordinator.confirm?(hasCmd)
                 return true
             case 48 where !hasCmd && !hasControl && !hasOption && !hasShift:
@@ -3134,7 +3225,7 @@ struct QuickPanelView: View {
         case 125:
             coordinator.moveSelection?(1)
             return true
-        case 36:
+        case 36, 76:
             coordinator.confirm?(hasCmd)
             return true
         default:
@@ -3184,7 +3275,7 @@ struct QuickPanelView: View {
         }
     }
 
-    private func handleCommandAction(_ action: CommandAction) {
+    private func handleCommandAction(_ action: CommandAction, forceNewLine: Bool = false) {
         // paste-and-destroy dismisses the whole Quick Panel instantly inside
         // its own handler. Setting `showCommandPalette = false` beforehand queues
         // a SwiftUI overlay dismiss that the subsequent panel.dismiss() then
@@ -3211,17 +3302,26 @@ struct QuickPanelView: View {
         switch action {
         case .paste:
             if isMultiSelected {
-                handleMultiPaste(asPlainText: false, respectAutoPaste: false)
+                handleMultiPaste(asPlainText: false, forceNewLine: forceNewLine, respectAutoPaste: false)
             } else {
-                handlePaste(respectAutoPaste: false)
+                handlePaste(forceNewLine: forceNewLine, respectAutoPaste: false)
             }
+        case .pasteWithNewLine:
+            if isMultiSelected {
+                handleMultiPaste(asPlainText: false, forceNewLine: true, respectAutoPaste: false)
+            } else {
+                handlePaste(forceNewLine: true, respectAutoPaste: false)
+            }
+        case .pasteAsFile:
+            handlePasteAsFiles()
         case .pasteAndDestroy:
             break  // handled above
         case .cmdEnter:
+            let newLine = forceNewLine || NSEvent.modifierFlags.contains(.option)
             if isMultiSelected {
-                handleMultiPaste(asPlainText: true, forceNewLine: false, respectAutoPaste: false)
+                handleMultiPaste(asPlainText: true, forceNewLine: newLine, respectAutoPaste: false)
             } else {
-                handleCmdEnter(respectAutoPaste: false)
+                handleCmdEnter(respectAutoPaste: false, forceNewLine: newLine)
             }
         case .copy:
             let items = isMultiSelected ? currentItems : (currentItem.map { [$0] } ?? [])
@@ -3398,7 +3498,11 @@ struct QuickPanelView: View {
 
         if respectAutoPaste && !quickPanelAutoPaste {
             guard !forceNewLine else { return }
-            copyItemsFullFidelity(items, dismissAfterCopy: true, playSound: true)
+            if asPlainText {
+                copyItemsToClipboard(items, dismissAfterCopy: true, playSound: true)
+            } else {
+                copyItemsFullFidelity(items, dismissAfterCopy: true, playSound: true)
+            }
             return
         }
 
@@ -3413,7 +3517,7 @@ struct QuickPanelView: View {
         let previousApp = QuickPanelWindowController.shared.previousApp
         dismissAndRestoreApp { app in
             if asPlainText {
-                clipboardManager.pasteMultipleAsPlainText(items, targetApp: app)
+                clipboardManager.pasteMultipleAsPlainText(items, forceNewLine: forceNewLine, targetApp: app)
             } else {
                 clipboardManager.pasteMultiple(items, forceNewLine: forceNewLine, targetApp: previousApp ?? app)
             }
@@ -3845,7 +3949,7 @@ struct QuickPanelView: View {
         return isTargetFinder
     }
 
-    private func handleCmdEnter(respectAutoPaste: Bool = true) {
+    private func handleCmdEnter(respectAutoPaste: Bool = true, forceNewLine: Bool = false) {
         guard let item = currentItem else { return }
         QuickPanelWindowController.shared.refreshTargetFocusIfPinned()
         // ⌘↩ 在所有条目上是同一件事：纯文本粘贴（文件类是粘贴路径），任何条目都不
@@ -3854,7 +3958,7 @@ struct QuickPanelView: View {
         // File-based (including file images) → paste path
         if isFileBasedItem(item) {
             if !respectAutoPaste || quickPanelAutoPaste {
-                handlePastePath()
+                handlePastePath(forceNewLine: forceNewLine)
             } else {
                 copyItemToClipboardAndDismiss(item, plainTextOnly: true)
             }
@@ -3866,7 +3970,7 @@ struct QuickPanelView: View {
         // Text-like types → paste as plain text
         else if [.text, .code, .color, .email, .phone, .mixed, .link].contains(item.contentType) {
             if !respectAutoPaste || quickPanelAutoPaste {
-                handlePlainTextPaste(item)
+                handlePlainTextPaste(item, forceNewLine: forceNewLine)
             } else {
                 copyItemToClipboardAndDismiss(item, plainTextOnly: true)
             }
@@ -3893,14 +3997,14 @@ struct QuickPanelView: View {
         ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
     }
 
-    private func handlePlainTextPaste(_ item: ClipItem) {
+    private func handlePlainTextPaste(_ item: ClipItem, forceNewLine: Bool = false) {
         let appToRestore = QuickPanelWindowController.shared.previousApp
         markItemUsed(item)
         QuickPanelWindowController.shared.dismiss()
 
         if let app = appToRestore {
             app.activate()
-            clipboardManager.pasteAsPlainText(item, targetApp: app)
+            clipboardManager.pasteAsPlainText(item, forceNewLine: forceNewLine, targetApp: app)
         }
     }
 
@@ -4091,7 +4195,7 @@ struct QuickPanelView: View {
         }
     }
 
-    private func handlePastePath() {
+    private func handlePastePath(forceNewLine: Bool = false) {
         guard let item = currentItem, isFileBasedItem(item) else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -4106,7 +4210,7 @@ struct QuickPanelView: View {
 
         if let app = appToRestore {
             app.activate()
-            clipboardManager.simulatePaste(targetApp: app)
+            clipboardManager.simulatePaste(forceNewLine: forceNewLine, targetApp: app)
         }
     }
 

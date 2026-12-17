@@ -10,7 +10,7 @@ struct ShelfPlacementTests {
 
     @Test("自动：贴底会挡住输入位置时贴顶")
     func autoCoveredCaretDocksTop() {
-        // 贴底时条占 y 78–292，光标在 150，会被挡住
+        // 贴底时条占 y 78–370，光标在 150，会被挡住
         let dock = ShelfPlacement.dock(preference: .auto, anchor: CGPoint(x: 600, y: 150), visibleFrame: visible)
         #expect(dock == .top)
     }
@@ -23,7 +23,7 @@ struct ShelfPlacementTests {
 
     @Test("自动：输入位置在下半屏但条挡不到，仍然贴底")
     func autoLowerHalfButClearDocksBottom() {
-        // 屏幕中线约 509，光标在 400：下半屏，但离条的上沿（292）还远
+        // 屏幕中线约 509，光标在 400：下半屏，但离条的上沿（370）超过 coverMargin
         let dock = ShelfPlacement.dock(preference: .auto, anchor: CGPoint(x: 600, y: 400), visibleFrame: visible)
         #expect(dock == .bottom)
     }

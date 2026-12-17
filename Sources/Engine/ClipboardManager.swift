@@ -2259,7 +2259,8 @@ final class ClipboardManager: ObservableObject {
         item.contentType.isFileBased && !(item.contentType == .image && item.content == "[Image]")
     }
 
-    func pasteMultipleAsPlainText(_ items: [ClipItem], targetApp: NSRunningApplication? = nil) {
+    /// 将多条记录合并为纯文本并粘贴到目标应用，可选是否在粘贴后追加换行
+    func pasteMultipleAsPlainText(_ items: [ClipItem], forceNewLine: Bool = false, targetApp: NSRunningApplication? = nil) {
         let merged = items.map(\.content).joined(separator: "\n")
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -2267,22 +2268,22 @@ final class ClipboardManager: ObservableObject {
         pasteboard.markAsPasteMemoWrite()
         lastChangeCount = pasteboard.changeCount
         skipRelayMonitorIfActive()
+        SoundManager.playPaste()
 
-        let targetPid = targetApp?.processIdentifier
         Task { @MainActor in
             try? await Task.sleep(for: PASTE_SIMULATION_DELAY)
-            simulateCommandV(targetPid: targetPid)
+            simulatePaste(forceNewLine: forceNewLine, targetApp: targetApp)
         }
     }
 
-    func pasteAsPlainText(_ item: ClipItem, targetApp: NSRunningApplication? = nil) {
-        pasteAsPlainText(item.content, targetApp: targetApp)
+    func pasteAsPlainText(_ item: ClipItem, forceNewLine: Bool = false, targetApp: NSRunningApplication? = nil) {
+        pasteAsPlainText(item.content, forceNewLine: forceNewLine, targetApp: targetApp)
     }
 
     /// Paste an arbitrary plain-text string into the frontmost app. Mirrors the
     /// `ClipItem` overload — used by "Paste OCR Text", where the pasted text is
     /// the recognized OCR result rather than the clip's own content.
-    func pasteAsPlainText(_ text: String, targetApp: NSRunningApplication? = nil) {
+    func pasteAsPlainText(_ text: String, forceNewLine: Bool = false, targetApp: NSRunningApplication? = nil) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
@@ -2291,10 +2292,9 @@ final class ClipboardManager: ObservableObject {
         skipRelayMonitorIfActive()
         SoundManager.playPaste()
 
-        let targetPid = targetApp?.processIdentifier
         Task { @MainActor in
             try? await Task.sleep(for: PASTE_SIMULATION_DELAY)
-            simulateCommandV(targetPid: targetPid)
+            simulatePaste(forceNewLine: forceNewLine, targetApp: targetApp)
         }
     }
 

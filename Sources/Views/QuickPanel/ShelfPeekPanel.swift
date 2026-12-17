@@ -11,7 +11,7 @@ import SwiftUI
 final class ShelfPeekPanel {
     static let shared = ShelfPeekPanel()
 
-    private static let width: CGFloat = 560
+    private static let width: CGFloat = 640
     private static let maxHeight: CGFloat = 420
     private static let minHeight: CGFloat = 160
     /// 浮窗和条之间的空隙

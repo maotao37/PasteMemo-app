@@ -753,6 +753,7 @@ struct MainWindowView: View {
                     selection: selectedItems.count > 1 ? selectedClipItems : [],
                     manualRules: manualRulesForPalette(item: item),
                     preservedGroupNames: SmartGroupRetention.preservedGroupNames(in: modelContext),
+                    canPaste: false,
                     onAction: { handleMainCommandAction($0, item: item) },
                     onDismiss: { showCommandPalette = false }
                 )
@@ -817,6 +818,7 @@ struct MainWindowView: View {
             selection: selection,
             manualRules: ruleTarget.map { manualRulesForPalette(item: $0) } ?? [],
             preservedGroupNames: SmartGroupRetention.preservedGroupNames(in: modelContext),
+            canPaste: false,
             onAction: { handleMainCommandAction($0, item: item) },
             onDismiss: { showCommandPalette = false },
             embedded: true
@@ -1180,6 +1182,20 @@ struct MainWindowView: View {
         switch action {
         case .paste:
             copyToClipboard(item)
+        case .pasteWithNewLine:
+            writeGeneratedTextToPasteboard(item.content + "\n")
+        case .pasteAsFile:
+            let targets = selectedItems.count > 1 ? selectedClipItems : [item]
+            let fileURLs = ClipboardManager.shared.fileURLsForPaste(targets)
+            if !fileURLs.isEmpty {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                ClipboardManager.shared.writeFileURLsToPasteboard(pasteboard, paths: fileURLs.map(\.path))
+                pasteboard.markAsPasteMemoWrite()
+                ClipboardManager.shared.lastChangeCount = pasteboard.changeCount
+                SoundManager.playCopy()
+                ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
+            }
         case .pasteAndDestroy:
             // Main window has no target app to paste into, so fall back to
             // "copy to clipboard, then destroy history" — users can then paste

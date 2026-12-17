@@ -52,10 +52,10 @@ struct ShelfStripView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 14)
-                // 顶上留一点：焦点卡片的描边和投影不被裁掉
-                .padding(.top, 8)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 16)
+                // 上下留白：悬停放大和卡片投影不被滚动区裁掉（投影朝下，底部多留一些）
+                .padding(.top, 10)
+                .padding(.bottom, 16)
                 .background(VerticalWheelToHorizontal())
                 .background(
                     ShelfDragSource(

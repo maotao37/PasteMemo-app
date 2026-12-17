@@ -500,12 +500,19 @@ final class QuickPanelWindowController {
         })
     }
 
-    /// 贴边条进编辑 / 拆分页面时临时长高到屏幕可用高度的 58%，退出时收回。
+    /// 贴边条进编辑 / 拆分页面时临时长高到屏幕可用高度的 58%，展开快捷键提示条时按需微增高度，退出时收回。
     /// 贴底时往上长（底边不动），贴顶时往下长（顶边不动）。
-    func setShelfExpanded(_ expanded: Bool) {
+    func setShelfExpanded(_ expanded: Bool, showsShortcuts: Bool = false) {
         guard presentation == .shelf, let panel, panel.isVisible, !isSlidingOut, shelfRestingFrame != .zero,
               let screen = NSScreen.screens.first(where: { $0.frame.intersects(shelfRestingFrame) }) else { return }
-        let height = expanded ? (screen.visibleFrame.height * 0.58).rounded() : ShelfPlacement.height
+        let height: CGFloat
+        if expanded {
+            height = (screen.visibleFrame.height * 0.58).rounded()
+        } else if showsShortcuts {
+            height = ShelfPlacement.height + ShelfPlacement.shortcutsExtraHeight
+        } else {
+            height = ShelfPlacement.height
+        }
         // 以条摆好时的落点为准，不用 panel.frame：刚打开就按 ⌘E 时入场动画还没滑到位，
         // 按半路的位置算会让条停在屏幕外一截
         var frame = shelfRestingFrame

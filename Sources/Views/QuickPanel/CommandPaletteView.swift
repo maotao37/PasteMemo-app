@@ -3,6 +3,10 @@ import SwiftUI
 @MainActor
 enum CommandAction: Hashable {
     case paste
+    /// 粘贴并在目标应用中追加一次换行（对应 ⇧↵）
+    case pasteWithNewLine
+    /// 将文本/图片/链接物化为文件后以文件形式粘贴（对应 ⌥↵）
+    case pasteAsFile
     /// Paste the item, then delete it from history with an 8s undo window.
     /// Intended for one-shot values (OTP codes, temporary tokens) that should
     /// leave no trace after use. Suppressed for pinned / favourited items and
@@ -52,6 +56,8 @@ enum CommandAction: Hashable {
     var icon: String {
         switch self {
         case .paste: "doc.on.clipboard"
+        case .pasteWithNewLine: "return"
+        case .pasteAsFile: "arrow.up.doc"
         case .pasteAndDestroy: "flame"
         case .cmdEnter: "textformat"
         case .copyColorFormat: "paintpalette"
@@ -77,6 +83,8 @@ enum CommandAction: Hashable {
     var label: String {
         switch self {
         case .paste: L10n.tr("cmd.paste")
+        case .pasteWithNewLine: L10n.tr("quick.pasteNewLine")
+        case .pasteAsFile: L10n.tr("cmd.pasteAsFile")
         case .pasteAndDestroy: L10n.tr("cmd.pasteAndDestroy")
         case .cmdEnter(let label, _): label
         case .copyColorFormat(_, let label): label
@@ -104,6 +112,8 @@ enum CommandAction: Hashable {
     var shortcutKey: String? {
         switch self {
         case .paste: "V"
+        case .pasteWithNewLine: "N"
+        case .pasteAsFile: "A"
         case .pasteAndDestroy: "B"
         case .cmdEnter(_, let hasKey): hasKey ? "P" : nil
         case .copyColorFormat: "P"
@@ -129,6 +139,8 @@ enum CommandAction: Hashable {
     var keyCode: Int? {
         switch self {
         case .paste: 9       // V
+        case .pasteWithNewLine: 45 // N
+        case .pasteAsFile: 0 // A
         case .pasteAndDestroy: 11 // B
         case .cmdEnter(_, let hasKey): hasKey ? 35 : nil // P
         case .copyColorFormat: 35 // P
@@ -163,7 +175,7 @@ enum CommandAction: Hashable {
     /// 0 粘贴 · 1 识别与查看 · 2 复制与接力 · 3 管理 · 4 自动化
     var group: Int {
         switch self {
-        case .paste, .pasteAndDestroy, .cmdEnter, .copyColorFormat: 0
+        case .paste, .pasteWithNewLine, .pasteAsFile, .pasteAndDestroy, .cmdEnter, .copyColorFormat: 0
         case .openLink, .pasteEntityCode,
              .retryOCR, .pasteOCR, .openInPreview, .showInFinder: 1
         case .copy, .addToRelay: 2
@@ -178,7 +190,7 @@ enum CommandAction: Hashable {
     /// and the close stalls for a beat (the lag vs. a direct Enter paste).
     var dismissesQuickPanel: Bool {
         switch self {
-        case .paste, .pasteAndDestroy, .cmdEnter, .copy, .pasteOCR, .showInFinder,
+        case .paste, .pasteWithNewLine, .pasteAsFile, .pasteAndDestroy, .cmdEnter, .copy, .pasteOCR, .showInFinder,
              .openLink, .pasteEntityCode: true
         default: false
         }
@@ -236,6 +248,8 @@ struct CommandPaletteContent: View {
     var canEdit: Bool = false
     /// 放出「拆分」一行。快捷面板置顶时传 false：面板拿不到键盘，拆分页没法操作。
     var canSplit: Bool = true
+    /// 放出「粘贴+换行」和「粘贴为文件」动作。主窗口无粘贴目标应用时传 false。
+    var canPaste: Bool = true
     let onAction: (CommandAction) -> Void
     let onDismiss: () -> Void
     /// true：不自带宽度和背景，交给外部容器（快捷面板右下角的玻璃浮层）。
@@ -282,18 +296,35 @@ struct CommandPaletteContent: View {
         return TextEntityExtractor.openableLink(for: item)
     }
 
+    private func canPasteAsFile(for item: ClipItem) -> Bool {
+        switch item.contentType {
+        case .image:
+            return item.imageBytesForExport() != nil || !item.content.isEmpty
+        case .mixed:
+            return !item.content.isEmpty || item.imageBytesForExport() != nil || !item.resolvedFilePaths.isEmpty
+        default:
+            return !item.content.isEmpty
+        }
+    }
+
     /// Only what acts on every selected clip; anything about one clip (open link, OCR,
     /// preview, split…) is left out. Rules come in pre-filtered from the call site.
     private var multiSelectionActions: [CommandAction] {
-        var list: [CommandAction] = [
-            .paste,
-            .cmdEnter(label: L10n.tr("cmd.pasteAsPlainText"), hasKey: true),
+        var list: [CommandAction] = [.paste]
+        if canPaste {
+            list.append(.pasteWithNewLine)
+        }
+        list.append(.cmdEnter(label: L10n.tr("cmd.pasteAsPlainText"), hasKey: true))
+        if canPaste, selection.contains(where: { canPasteAsFile(for: $0) }) {
+            list.append(.pasteAsFile)
+        }
+        list.append(contentsOf: [
             .copy,
             .addToRelay,
             .pin(isPinned: selection.contains(where: \.isPinned)),
             .favorite(isFavorite: selection.contains(where: \.isFavorite)),
             .toggleSensitive(isSensitive: selection.contains(where: \.isSensitive)),
-        ]
+        ])
         if ClipMerge.canMerge(selection) {
             list.append(.merge)
         }
@@ -307,6 +338,9 @@ struct CommandPaletteContent: View {
     private var actions: [CommandAction] {
         if selection.count > 1 { return multiSelectionActions }
         var list: [CommandAction] = [.paste]
+        if canPaste {
+            list.append(.pasteWithNewLine)
+        }
         if canPasteAndDestroy {
             list.append(.pasteAndDestroy)
         }
@@ -323,6 +357,9 @@ struct CommandPaletteContent: View {
                 label: cmdEnterLabel(for: item),
                 hasKey: openableLink == nil
             ))
+        }
+        if canPaste, let item, canPasteAsFile(for: item) {
+            list.append(.pasteAsFile)
         }
         // 打开链接：条目整条是链接、或者内容里解析出了链接，都走这一行，`P` 键。
         // ⌘↩ 不参与——它是纯文本粘贴，见上面的 cmdEnter。
@@ -531,9 +568,10 @@ struct CommandPaletteContent: View {
     }
 
     private func execute(_ action: CommandAction) {
+        let resolved: CommandAction = (action == .paste && isOptionPressed && canPaste) ? .pasteWithNewLine : action
         removeKeyMonitor()
         removeFlagsMonitor()
-        onAction(action)
+        onAction(resolved)
         onDismiss()
     }
 
@@ -578,12 +616,12 @@ struct CommandPaletteContent: View {
                 moveSelection(by: -1); return nil
             case 45 where hasControl: // Ctrl+N
                 moveSelection(by: 1); return nil
-            case 36: // Enter
+            case 36, 76: // Enter / 小键盘 Enter
                 guard selectedIndex >= 0, selectedIndex < actions.count else { return nil }
                 execute(actions[selectedIndex])
                 return nil
             default:
-                if let match = actions.first(where: { $0.keyCode == code }) {
+                if !hasControl, let match = actions.first(where: { $0.keyCode == code }) {
                     execute(match); return nil
                 }
                 // Digits 1–5 trigger the Nth manual-trigger rule inline.
