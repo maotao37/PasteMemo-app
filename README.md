@@ -139,7 +139,7 @@ Make PasteMemo a clipboard context layer for AI Agents (Claude Code, Cursor, Cod
 ## Requirements
 
 - macOS 14 (Sonoma) or later
-- Apple Silicon or Intel Mac
+- Apple Silicon Mac
 
 ## Install
 
@@ -163,7 +163,6 @@ Grab the latest `.dmg` from [Releases](https://github.com/lifedever/PasteMemo-ap
 | File | Architecture |
 |------|-------------|
 | `PasteMemo-x.x.x-arm64.dmg` | Apple Silicon (M1/M2/M3/M4) |
-| `PasteMemo-x.x.x-x86_64.dmg` | Intel Mac |
 
 > **First launch** (the app isn't notarized yet, so macOS blocks it). Allow it one of two ways:
 > - Run in Terminal: `xattr -cr /Applications/PasteMemo.app`, then open it

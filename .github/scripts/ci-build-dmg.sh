@@ -1,7 +1,6 @@
 #!/bin/bash
-# CI packaging: build both architecture DMGs, Developer ID sign, notarize and
-# staple. Runs on GitHub Actions macos-26 (see .github/workflows/build-sign.yml);
-# the repo root is the Swift package root.
+# CI 打包脚本：仅构建 arm64 架构 DMG，并执行 Developer ID 签名、公证与装订。
+# 运行于 GitHub Actions macos-26 环境（见 .github/workflows/build-sign.yml）。
 #
 # Required env (set up by the workflow):
 #   SIGN_IDENTITY    — "Developer ID Application: ..." present in the keychain
@@ -40,13 +39,11 @@ source "$ROOT_DIR/scripts/appintents-metadata.sh"
 
 echo "📦 Building $APP_NAME v$VERSION (signed) ..."
 
-# Clean every intermediate output, including the dmg staging dirs — a stale
-# dmg-<arch>/PasteMemo.app would make cp -R nest the fresh app inside the old
-# one (the v1.7.12-beta.6 incident).
+# 清理所有中间产物及 dmg 暂存目录，避免残留文件导致嵌套拷贝
 mkdir -p "$RELEASE_DIR"
 rm -f "$RELEASE_DIR/$APP_NAME-"*".dmg"
-rm -rf "$RELEASE_DIR/$APP_NAME-arm64.app" "$RELEASE_DIR/$APP_NAME-x86_64.app"
-rm -rf "$RELEASE_DIR/dmg-arm64" "$RELEASE_DIR/dmg-x86_64"
+rm -rf "$RELEASE_DIR/$APP_NAME-arm64.app"
+rm -rf "$RELEASE_DIR/dmg-arm64"
 
 notarize_dmg() {
     local DMG=$1
@@ -202,9 +199,9 @@ PLIST
     echo "  ✅ $DMG_NAME (signed + notarized + stapled)"
 }
 
+# 仅构建 arm64（Apple Silicon）架构产物
 build_arch arm64
-build_arch x86_64
 
 echo ""
 echo "📦 Signed DMGs ready in $RELEASE_DIR/"
-shasum -a 256 "$RELEASE_DIR/$APP_NAME-$VERSION-arm64.dmg" "$RELEASE_DIR/$APP_NAME-$VERSION-x86_64.dmg"
+shasum -a 256 "$RELEASE_DIR/$APP_NAME-$VERSION-arm64.dmg"

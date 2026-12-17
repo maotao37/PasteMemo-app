@@ -35,18 +35,16 @@ gh release download "$TAG" --repo "$REPO" --dir "$WORK/assets"
 
 META="$WORK/assets/release-meta.json"
 ARM_DMG="$WORK/assets/$APP_NAME-$VERSION-arm64.dmg"
-X86_DMG="$WORK/assets/$APP_NAME-$VERSION-x86_64.dmg"
 
-for f in "$META" "$ARM_DMG" "$X86_DMG"; do
+# 仅校验元数据与 arm64 安装包（已移除 x86_64 构建）
+for f in "$META" "$ARM_DMG"; do
     [ -f "$f" ] || { echo "Error: missing asset $f" >&2; exit 1; }
 done
 
 NOTES_ZH=$(jq -r .notes_zh "$META")
 NOTES_EN=$(jq -r .notes_en "$META")
 ARM_SHA=$(jq -r .checksums.arm64.sha256 "$META")
-X86_SHA=$(jq -r .checksums.x86_64.sha256 "$META")
 ARM_SIZE=$(jq -r .checksums.arm64.size "$META")
-X86_SIZE=$(jq -r .checksums.x86_64.size "$META")
 
 echo "🌐 Updating site repo ($SITE_REPO)..."
 SITE_DIR="$WORK/site"
@@ -57,7 +55,6 @@ git config user.email "bot@lifedever.com"
 
 rm -f downloads/PasteMemo-*.dmg
 cp "$ARM_DMG" "downloads/"
-cp "$X86_DMG" "downloads/"
 
 # Build a fresh latest.json. Carry the existing `beta` field forward only
 # if it is STILL strictly newer than the new stable version — i.e. the
@@ -65,10 +62,10 @@ cp "$X86_DMG" "downloads/"
 # current minor is going stable. Otherwise the beta is considered
 # promoted/superseded and dropped, so beta-channel clients fall back
 # to stable and pick up the upgrade prompt.
-python3 - "$VERSION" "$NOTES_ZH" "$NOTES_EN" "$ARM_SHA" "$X86_SHA" "$ARM_SIZE" "$X86_SIZE" "latest.json" <<'PY'
+python3 - "$VERSION" "$NOTES_ZH" "$NOTES_EN" "$ARM_SHA" "$ARM_SIZE" "latest.json" <<'PY'
 import json, sys
 from pathlib import Path
-version, notes_zh, notes_en, arm_sha, x86_sha, arm_size, x86_size, path = sys.argv[1:]
+version, notes_zh, notes_en, arm_sha, arm_size, path = sys.argv[1:]
 
 
 def newer(a: str, b: str) -> bool:
@@ -105,17 +102,16 @@ def newer(a: str, b: str) -> bool:
 
 
 arm_url = f"https://www.lifedever.com/PasteMemo/downloads/PasteMemo-{version}-arm64.dmg"
-x86_url = f"https://www.lifedever.com/PasteMemo/downloads/PasteMemo-{version}-x86_64.dmg"
 p = Path(path)
 existing = json.loads(p.read_text()) if p.exists() else {}
+# 仅写入 arm64 下载地址与校验信息
 obj = {
     "version": version,
     "notes_zh": notes_zh,
     "notes_en": notes_en,
-    "downloads": {"arm64": arm_url, "x86_64": x86_url},
+    "downloads": {"arm64": arm_url},
     "checksums": {
         "arm64": {"url": arm_url, "size": int(arm_size), "sha256": arm_sha},
-        "x86_64": {"url": x86_url, "size": int(x86_size), "sha256": x86_sha},
     },
 }
 prev_beta = existing.get("beta")
@@ -147,27 +143,28 @@ cd "$TAP_DIR"
 git config user.name "lifedever-bot"
 git config user.email "bot@lifedever.com"
 
-python3 - "$VERSION" "$ARM_SHA" "$X86_SHA" << 'PY'
+python3 - "$VERSION" "$ARM_SHA" << 'PY'
 import re, sys
 from pathlib import Path
-version, arm_sha, x86_sha = sys.argv[1:]
+version, arm_sha = sys.argv[1:]
 p = Path("Casks/pastememo.rb")
 txt = p.read_text()
 
-# Bump version line (match only `version "..."`, indentation stays intact)
+# 更新版本号（仅匹配 `version "..."`，保留原有缩进）
 txt, n = re.subn(r'version\s+"[^"]*"', f'version "{version}"', txt, count=1)
 assert n == 1, f"failed to update version (matched {n} times)"
 
-# Replace the full sha256 block (both arm and intel together) so the regex
-# can't accidentally hit the `arch arm: "arm64", intel: "x86_64"` line.
-new_sha_block = f'sha256 arm:   "{arm_sha}",\n         intel: "{x86_sha}"'
-txt, n = re.subn(
-    r'sha256\s+arm:\s*"[^"]*",\s*\n\s*intel:\s*"[^"]*"',
-    new_sha_block,
-    txt,
-    count=1,
-)
-assert n == 1, f"failed to update sha256 block (matched {n} times)"
+# 更新 arm64 架构 sha256；若 Cask 仍为双架构格式则收敛为单 sha256
+if re.search(r'sha256\s+arm:\s*"[^"]*",\s*\n\s*intel:\s*"[^"]*"', txt):
+    txt, n = re.subn(
+        r'sha256\s+arm:\s*"[^"]*",\s*\n\s*intel:\s*"[^"]*"',
+        f'sha256 "{arm_sha}"',
+        txt,
+        count=1,
+    )
+else:
+    txt, n = re.subn(r'sha256\s+"[^"]*"', f'sha256 "{arm_sha}"', txt, count=1)
+assert n == 1, f"failed to update sha256 (matched {n} times)"
 
 p.write_text(txt)
 PY

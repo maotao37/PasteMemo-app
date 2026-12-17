@@ -24,7 +24,8 @@ jobs:
     runs-on: macos-26
     strategy:
       matrix:
-        arch: [arm64, x86_64]
+        # 仅构建 arm64（Apple Silicon）架构
+        arch: [arm64]
     steps:
       - name: 检出代码
         uses: actions/checkout@v5

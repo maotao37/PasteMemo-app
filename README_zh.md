@@ -139,7 +139,7 @@
 ## 系统要求
 
 - macOS 14 (Sonoma) 或更高版本
-- Apple Silicon 或 Intel Mac
+- Apple Silicon Mac
 
 ## 安装
 
@@ -163,7 +163,6 @@ brew upgrade --cask pastememo
 | 文件 | 架构 |
 |------|------|
 | `PasteMemo-x.x.x-arm64.dmg` | Apple Silicon (M1/M2/M3/M4) |
-| `PasteMemo-x.x.x-x86_64.dmg` | Intel Mac |
 
 > **首次打开**（应用未做苹果公证，macOS 会拦截），任选一种放行：
 > - 终端执行：`xattr -cr /Applications/PasteMemo.app`，然后打开

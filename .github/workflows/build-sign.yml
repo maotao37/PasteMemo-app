@@ -1,10 +1,8 @@
 name: Build, sign & notarize DMGs
 
-# Builds both architecture DMGs with Developer ID signing + notarization on a
-# macos-26 runner (Xcode 26 SDK — required by the codebase). Manually
-# dispatched for both channels; the version input carries the pre-release tag
-# for betas (e.g. 1.7.13-beta.1). Artifacts feed `release-stage.sh --ci`,
-# which downloads them and continues the existing stage/publish pipeline.
+# 仅构建 arm64 架构 DMG，并在 macos-26 runner 上完成 Developer ID 签名与公证
+# （代码依赖 Xcode 26 SDK）。两个发布渠道均通过手动触发；beta 版本号格式如 1.7.13-beta.1。
+# 构建产物将提供给 `release-stage.sh --ci` 下载并继续执行后续暂存与发布流程。
 #
 # Secrets used (workflow_dispatch only — never exposed to fork PRs):
 #   MACOS_CERTIFICATE_BASE64 / MACOS_CERTIFICATE_PASSWORD — Developer ID .p12
