@@ -179,6 +179,8 @@ struct QuickPanelView: View {
     @State private var commandHoldTask: Task<Void, Never>?
     /// 贴边条的预览浮窗开着：朝屏幕中间的方向键打开，反方向或 esc 收起
     @State private var showsShelfPeek = false
+    /// 贴边条右上角更多与快捷键浮窗开着：不占据贴边条自身高度与历史记录空间
+    @State private var showsShelfMore = false
     @State private var cachedGroupedItems: [GroupedItem<ClipItem>] = []
     @State private var cachedHistoryRows: [ClipHistoryListBuilder.Row] = []
     @State private var cachedHistoryRowIndexByID: [PersistentIdentifier: Int] = [:]
@@ -417,7 +419,8 @@ struct QuickPanelView: View {
                 onPinnedResignKey: { isSearchFocused = false },
                 onPasteDigit: { pasteDigitWhilePinned(index: $0) },
                 onPasteTargetChanged: { targetApp = QuickPanelWindowController.shared.previousApp },
-                onDidShow: handleQuickPanelDidShow
+                onDidShow: handleQuickPanelDidShow,
+                onCmdTabBackward: handleCmdTabBackward
             )
             .applyQuickPanelLifecycle(
                 onAppear: handleAppear,
@@ -468,27 +471,42 @@ struct QuickPanelView: View {
         }
         // 切换选中行不用单独监听：onFocusedRowFrame 每轮都会上报，那里已经会同步。
         .onChange(of: showCommandPalette) {
+            if showCommandPalette { showsShelfMore = false }
             syncCommandPalettePanel()
             syncShelfPeek()
+            syncShelfMorePopover()
         }
-        .onChange(of: showsShelfPeek) { syncShelfPeek() }
-        .onChange(of: lastNavigatedID) { if showsShelfPeek { syncShelfPeek() } }
+        .onChange(of: showsShelfPeek) {
+            if showsShelfPeek { showsShelfMore = false }
+            syncShelfPeek()
+        }
+        .onChange(of: showsShelfMore) {
+            if showsShelfMore { showsShelfPeek = false }
+            syncShelfMorePopover()
+        }
+        .onChange(of: lastNavigatedID) {
+            if showsShelfPeek { syncShelfPeek() }
+            if showsShelfMore { syncShelfMorePopover() }
+        }
+        .onChange(of: selectedItemIDs) {
+            if showsShelfMore { syncShelfMorePopover() }
+        }
+        .onChange(of: selectedFilter) {
+            if showsShelfMore { syncShelfMorePopover() }
+        }
         .onChange(of: isOnSecondaryPage) {
-            // 进编辑 / 拆分页面就收起预览和快捷键展开条：编辑完回到条上时不该自己再弹出来
+            // 进编辑 / 拆分页面就收起预览和更多浮窗：编辑完回到条上时不该自己再弹出来
             if isOnSecondaryPage {
                 showsShelfPeek = false
+                showsShelfMore = false
                 if layoutState.isShelf { showAllShortcuts = false }
             }
             // 贴边条进编辑 / 拆分页面时临时长高，退出时收回
             if layoutState.isShelf {
-                QuickPanelWindowController.shared.setShelfExpanded(isOnSecondaryPage, showsShortcuts: showAllShortcuts)
+                QuickPanelWindowController.shared.setShelfExpanded(isOnSecondaryPage)
             }
             syncShelfPeek()
-        }
-        .onChange(of: showAllShortcuts) {
-            if layoutState.isShelf, !isOnSecondaryPage {
-                QuickPanelWindowController.shared.setShelfExpanded(false, showsShortcuts: showAllShortcuts)
-            }
+            syncShelfMorePopover()
         }
     }
 
@@ -569,12 +587,14 @@ struct QuickPanelView: View {
                 }
             }
             } // ZStack: list / editor
-            footerBar
+            if !layoutState.isShelf || isOnSecondaryPage {
+                footerBar
+            }
         }
         .sheet(item: $saveAsTemplateDraft) { draft in
             SaveAsTemplateSheet(draft: draft)
         }
-        // 贴边条的高度是固定的 214（编辑时临时长高），窗口形态的最小尺寸限制不能套给它
+        // 贴边条的高度是固定的 246（编辑时临时长高），窗口形态的最小尺寸限制不能套给它
         .frame(minWidth: layoutState.isShelf ? 0 : 360, minHeight: layoutState.isShelf ? 0 : 420)
     }
 
@@ -626,8 +646,10 @@ struct QuickPanelView: View {
         // needsRefresh、下次打开时 refreshIfNeeded 消费）形同虚设。
         store.isActive = false
         showsShelfPeek = false
+        showsShelfMore = false
         if layoutState.isShelf { showAllShortcuts = false }
         ShelfPeekPanel.shared.hide()
+        ShelfMorePopoverPanel.shared.hide()
         // 关闭前清空 "/" 触发的分组建议及相关状态，避免下次打开首帧闪现
         searchText = ""
         groupSuggestionIndex = -1
@@ -664,6 +686,7 @@ struct QuickPanelView: View {
         commandHoldTask?.cancel()
         showsShortcutNumbers = false
         showsShelfPeek = false
+        showsShelfMore = false
         if layoutState.isShelf { showAllShortcuts = false }
         // 拖拽切标签的途中被 Esc / 失焦关掉面板时手势收不到 onEnded，
         // 残留的拖拽位置会让下次打开滑块停在没被选中的标签上、还是鼓大的。
@@ -889,10 +912,10 @@ struct QuickPanelView: View {
     /// Tallest the `/` suggestion dropdown is allowed to get; beyond this it scrolls.
     private static let suggestionsMaxHeight: CGFloat = 280
 
-    /// 贴边条浮层收在卡片区内（顶栏 44 与底栏 46 之间留出边距），放不下的在浮层里滚动
+    /// 贴边条浮层收在卡片区内（顶栏 44 与底部之间留出边距），放不下的在浮层里滚动
     private var suggestionsMaxHeight: CGFloat {
         guard layoutState.isShelf else { return Self.suggestionsMaxHeight }
-        return max(100, ShelfPlacement.height - 44 - 46 - 14)
+        return max(100, ShelfPlacement.height - 44 - 14)
     }
 
     @ViewBuilder
@@ -1772,20 +1795,210 @@ struct QuickPanelView: View {
 
     private var shelfTrailing: some View {
         HStack(spacing: 10) {
-            if !isTemplateFilterActive, shelfPeekItem != nil {
+            pinButton
+            totalCountBadge
+            shelfMoreButton
+        }
+        .fixedSize()
+    }
+
+    /// 贴边条右上角融合按钮：点击后展开独立浮窗，集中承载预览开关、快捷操作与全部快捷键提示
+    private var shelfMoreButton: some View {
+        Button {
+            if !showsShelfMore, ShelfMorePopoverPanel.shared.wasJustClosedByClick { return }
+            showsShelfMore.toggle()
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(
+                    showsShelfMore ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary)
+                )
+                .frame(width: 28, height: 24)
+                .background(
+                    showsShelfMore ? AnyShapeStyle(Color.accentColor.opacity(0.16)) : AnyShapeStyle(Color.primary.opacity(0.05)),
+                    in: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
+                        .strokeBorder(showsShelfMore ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.06), lineWidth: 0.5)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .help(L10n.tr("help.shortcuts"))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+            if let windowRect = Self.shelfWindowRect(fromGlobal: rect) {
+                ShelfMorePopoverPanel.shared.updateAnchor(buttonInWindow: windowRect)
+            }
+        }
+    }
+
+    @MainActor
+    private static func shelfWindowRect(fromGlobal rect: CGRect) -> CGRect? {
+        guard let content = QuickPanelWindowController.shared.panelWindow?.contentView else { return nil }
+        return CGRect(x: rect.minX, y: content.bounds.height - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    /// 同步贴边条右上角更多浮窗：⌘K 菜单、预览浮窗或二级页面打开时自动收起
+    private func syncShelfMorePopover() {
+        guard layoutState.isShelf, showsShelfMore, !showCommandPalette, !isOnSecondaryPage,
+              let window = QuickPanelWindowController.shared.panelWindow, window.isVisible else {
+            ShelfMorePopoverPanel.shared.hide()
+            return
+        }
+        ShelfMorePopoverPanel.shared.show(
+            content: shelfMoreContent,
+            parent: window,
+            dock: layoutState.shelfDock,
+            onDismiss: { showsShelfMore = false }
+        )
+    }
+
+    private var shelfMoreContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // 顶部融合操作区：预览按钮、快捷操作、设置
+            HStack(spacing: 8) {
+                if !isTemplateFilterActive, shelfPeekItem != nil {
+                    Button {
+                        showsShelfMore = false
+                        showsShelfPeek.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            GlassKeyCap(text: shelfPeekKey(opening: !showsShelfPeek), fontSize: 11, minSize: CGSize(width: 22, height: 22))
+                            Text(L10n.tr(showsShelfPeek ? "shelf.peek.close" : "shelf.peek.open"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(HoverHighlight())
+                    .pointerCursor()
+                }
+
+                if !isTemplateFilterActive, currentItem != nil || isMultiSelected {
+                    Button {
+                        showsShelfMore = false
+                        showCommandPalette = true
+                        isSearchFocused = false
+                    } label: {
+                        HStack(spacing: 5) {
+                            GlassKeyCap(text: "⌘K", fontSize: 11, minSize: CGSize(width: 22, height: 22))
+                            Text(L10n.tr("cmd.title"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(HoverHighlight())
+                    .pointerCursor()
+                }
+
+                Spacer(minLength: 0)
+
                 Button {
-                    showsShelfPeek.toggle()
+                    showsShelfMore = false
+                    handleDismiss()
+                    AppAction.shared.openSettings?()
                 } label: {
-                    footerKey(shelfPeekKey(opening: !showsShelfPeek), L10n.tr(showsShelfPeek ? "shelf.peek.close" : "shelf.peek.open"))
+                    HStack(spacing: 4) {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 11.5, weight: .medium))
+                        Text(L10n.tr("menu.settings"))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .modifier(HoverHighlight())
                 .pointerCursor()
             }
-            pinButton
-            totalCountBadge
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 0.5)
+
+            // 快捷键提示区（融合原底栏主动作与展开快捷键列表）
+            HStack {
+                Text(L10n.tr("help.shortcuts"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !isTemplateFilterActive, (selectedItemIDs.count > 1 || isPicking) {
+                    Text(L10n.tr("quick.multiSelected", selectedItemIDs.count))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+
+            ScrollView(.vertical, showsIndicators: false) {
+                WrappingHStack(spacing: 10, lineSpacing: 8, alignment: .leading) {
+                    if isTemplateFilterActive {
+                        footerKey("↵", quickPanelAutoPaste ? L10n.tr("quick.pasteAction") : L10n.tr("action.copy"))
+                        if quickPanelAutoPaste {
+                            footerKey("⌘↵", L10n.tr("action.copy"))
+                        }
+                    } else if isMultiSelected {
+                        footerKey("↵", quickPanelAutoPaste ? (isTargetFinder ? L10n.tr("quick.saveToFolder") : L10n.tr("quick.batchPaste")) : L10n.tr("action.copy"))
+                        if quickPanelAutoPaste, !isTargetFinder {
+                            footerKey("⇧↵", L10n.tr("quick.pasteNewLine"))
+                        }
+                        footerKey("⌥↵", L10n.tr("cmd.pasteAsFile"))
+                        footerKey("⌘↵", quickPanelAutoPaste ? L10n.tr("action.pasteAsPlainText") : L10n.tr("cmd.copyAsPlainText"))
+                    } else if let cur = currentItem {
+                        footerKey("↵", primaryFooterLabel(for: cur))
+                        if quickPanelAutoPaste,
+                           !(cur.pasteableImageData != nil && canPasteToFinderFolder),
+                           !canSaveTextToFolder {
+                            footerKey("⇧↵", L10n.tr("quick.pasteNewLine"))
+                        }
+                        footerKey("⌥↵", L10n.tr("cmd.pasteAsFile"))
+                        if let cmdEnterLabel = cmdEnterFooterLabel(for: cur) {
+                            footerKey("⌘↵", cmdEnterLabel)
+                        }
+                        if cur.isSensitive {
+                            footerKey("⌥", L10n.tr("sensitive.peek"))
+                        }
+                    }
+
+                    footerKey("←→", L10n.tr("quick.navigate"))
+                    footerKey("⇥", L10n.tr("quick.switchType"))
+                    if !isTemplateFilterActive {
+                        footerKey("↑↓", L10n.tr(showsShelfPeek ? "shelf.peek.close" : "shelf.peek.open"))
+                        footerKey("␣", L10n.tr("shelfIntro.order.title"))
+                    }
+                    footerKey("⌘O", cmdOFooterLabel)
+                    footerKey("⌘E", L10n.tr("action.edit"))
+                    footerKey("⌘T", isPanelPinned ? L10n.tr("quickPanel.unpin") : L10n.tr("quickPanel.pin"))
+                    if !HotkeyManager.shared.isManagerCleared {
+                        footerKey(
+                            shortcutDisplayString(
+                                keyCode: HotkeyManager.shared.managerKeyCode,
+                                modifiers: HotkeyManager.shared.managerModifiers
+                            ),
+                            L10n.tr("menu.openMain")
+                        )
+                    }
+                    footerKey("⌘⌫", L10n.tr("quick.delete"))
+                    footerKey("esc", L10n.tr("quick.close"))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .fixedSize()
+        .padding(14)
     }
 
     private var shelfStrip: some View {
@@ -2446,12 +2659,7 @@ struct QuickPanelView: View {
 
             // Main footer bar
             HStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    if layoutState.isShelf, !isTemplateFilterActive, (selectedItemIDs.count > 1 || isPicking) {
-                        Text(L10n.tr("quick.multiSelected", selectedItemIDs.count))
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                    }
+                if !layoutState.isShelf {
                     pasteTargetLabel
                 }
                 Spacer()
@@ -2982,6 +3190,9 @@ struct QuickPanelView: View {
                     let towardCenter = (event.keyCode == 126) == (layoutState.shelfDock == .bottom)
                     showsShelfPeek = towardCenter && shelfPeekItem != nil
                     return nil
+                case 53 where showsShelfMore:
+                    showsShelfMore = false
+                    return nil
                 case 53 where showsShelfPeek:
                     showsShelfPeek = false
                     return nil
@@ -3087,6 +3298,10 @@ struct QuickPanelView: View {
                 if hasCmd { handleDismiss(); return nil }
                 return event
             case 53:
+                if showsShelfMore {
+                    showsShelfMore = false
+                    return nil
+                }
                 if isShowingSuggestions {
                     // Dismiss the `/` submenu without clearing the box, and run the
                     // query as a literal content search. Covers "I wanted to search
@@ -3267,12 +3482,24 @@ struct QuickPanelView: View {
 
     private func cycleTabFilter(_ delta: Int) {
         let all = filterItems.map(\.filter)
-        guard !all.isEmpty else { return }
-        if let idx = all.firstIndex(of: selectedFilter) {
-            selectedFilter = all[(idx + delta + all.count) % all.count]
-        } else {
-            selectedFilter = delta > 0 ? all[0] : all[all.count - 1]
+        guard let next = QuickPanelTabNavigation.steppedFilter(in: all, current: selectedFilter, delta: delta) else {
+            return
         }
+        selectedFilter = next
+    }
+
+    private func handleCmdTabBackward() {
+        guard HotkeyManager.shared.isQuickPanelVisible,
+              NSApp.modalWindow == nil,
+              editingItem == nil,
+              splittingItem == nil,
+              !showCommandPalette,
+              !isPreviewEditing else { return }
+        if isTemplateFilterActive, templatePaneCoordinator.textInputActive {
+            return
+        }
+        userInteractedSinceShow = true
+        switchType(-1)
     }
 
     private func handleCommandAction(_ action: CommandAction, forceNewLine: Bool = false) {
@@ -4391,7 +4618,8 @@ private extension View {
         onPinnedResignKey: @escaping () -> Void,
         onPasteDigit: @escaping (Int) -> Void,
         onPasteTargetChanged: @escaping () -> Void,
-        onDidShow: @escaping () -> Void
+        onDidShow: @escaping () -> Void,
+        onCmdTabBackward: @escaping () -> Void
     ) -> some View {
         self
             .onReceive(NotificationCenter.default.publisher(for: .quickPanelWillDismiss)) { _ in
@@ -4409,6 +4637,9 @@ private extension View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .quickPanelDidShow)) { _ in
                 onDidShow()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .quickPanelCmdTabBackward)) { _ in
+                onCmdTabBackward()
             }
     }
 }

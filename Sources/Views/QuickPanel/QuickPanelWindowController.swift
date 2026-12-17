@@ -145,10 +145,14 @@ final class QuickPanelWindowController {
     private var layoutState: QuickPanelLayoutState?
     private var clickOutsideMonitor: Any?
     private var deactivationObserver: Any?
+    private var becomeKeyObserver: Any?
     private var resignKeyObserver: Any?
+    /// 屏幕参数（分辨率、Dock 位置、显示器插拔）变化时重新适配贴边条宽度与位置
+    private var screenParametersObserver: Any?
     /// 置顶期间跟踪前台 App 切换，让粘贴目标跟随当前 App
     private var pinnedActivationObserver: Any?
     private var resizeObserver: Any?
+    private var isShelfExpanded = false
     private(set) var previousApp: NSRunningApplication?
     /// 面板弹出瞬间，`previousApp` 的键盘焦点是否落在文本输入控件上。
     /// Finder 的「存到当前文件夹」分支据此让路：焦点在搜索框 / 重命名框里时，用户要的是
@@ -173,6 +177,7 @@ final class QuickPanelWindowController {
                 // 取消置顶：把 ⌘1–9 还给目标 App。
                 HotkeyManager.shared.unregisterQuickPasteDigitHotkeys()
             }
+            syncCmdTabInterceptor()
         }
     }
     /// Losing key / the app going inactive / a click elsewhere don't close the panel while
@@ -196,6 +201,7 @@ final class QuickPanelWindowController {
         let keyable = panel as? KeyablePanel
         let refusedKeyBefore = keyable?.refuseKey ?? false
         keyable?.refuseKey = true
+        syncCmdTabInterceptor()
         let windows = panel.map { [$0] + ($0.childWindows ?? []) } ?? []
         let levels = windows.map(\.level)
         for window in windows { window.level = .floating }
@@ -206,6 +212,7 @@ final class QuickPanelWindowController {
             // Pinned: stays non-key, as it was
             if refusedKeyBefore { panel.orderFront(nil) } else { panel.makeKeyAndOrderFront(nil) }
         }
+        syncCmdTabInterceptor()
         // The panel's resign-key handling runs in a Task that may only get to run once
         // the modal loop has ended; keep the flag up until it has.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -355,6 +362,7 @@ final class QuickPanelWindowController {
         installDeactivationObserver()
         // 贴边条不能拖动，吸附参考线用不上
         if shelfDock == nil { installMoveObserver() }
+        syncCmdTabInterceptor()
         NotificationCenter.default.post(name: .quickPanelDidShow, object: nil)
         UsageTracker.pingIfNeeded(source: .quick)
     }
@@ -380,6 +388,7 @@ final class QuickPanelWindowController {
     /// 面板失去 key 的统一处理。两个入口：面板自己的 didResignKey，以及 ⌘K 卡片
     /// （它持有 key 期间面板拒绝成为 key）把 key 丢给了别的窗口。
     func handleResignKey() {
+        syncCmdTabInterceptor()
         guard !suppressDismiss else { return }
         // key 被自家 ⌘K 菜单拿走（玻璃只在 key 窗口里正常渲染），不是用户点了别处
         if let palette = CommandPalettePanel.shared.panelWindow, NSApp.keyWindow === palette {
@@ -415,6 +424,7 @@ final class QuickPanelWindowController {
             panel.refuseKey = refuseKeyBeforePalette
             if panel.isVisible, !panel.refuseKey { panel.makeKey() }
         }
+        syncCmdTabInterceptor()
     }
 
     /// - Parameter animated: 贴边条滑回所贴的那条边再消失。esc、再按一次快捷键、点外面 / 切走、
@@ -425,6 +435,8 @@ final class QuickPanelWindowController {
         if animated, isSlidingOut { return }
         if isPinned && !force { return }
         isPinned = false
+        isShelfExpanded = false
+        QuickPanelCmdTabInterceptor.shared.setActive(false)
         removeClickOutsideMonitor()
         removeDeactivationObserver()
         guard let panel else {
@@ -441,6 +453,8 @@ final class QuickPanelWindowController {
         // 已无可见内容可动画，浮层和面板一起干脆消失。
         // 面板已经不在屏幕上（粘贴后系统又补发一次失去焦点）就不必滑
         let slideOut = animated && panel.isVisible && presentation == .shelf && isLaunchAnimationEnabled
+        ShelfMorePopoverPanel.shared.hide()
+        ShelfPeekPanel.shared.hide()
         for child in panel.childWindows ?? [] where !(slideOut && child === shadowPanel) {
             child.animationBehavior = .none
             child.orderOut(nil)
@@ -500,19 +514,15 @@ final class QuickPanelWindowController {
         })
     }
 
-    /// 贴边条进编辑 / 拆分页面时临时长高到屏幕可用高度的 58%，展开快捷键提示条时按需微增高度，退出时收回。
+    /// 贴边条进编辑 / 拆分页面时临时长高到屏幕可用高度的 58%，退出时收回。
     /// 贴底时往上长（底边不动），贴顶时往下长（顶边不动）。
-    func setShelfExpanded(_ expanded: Bool, showsShortcuts: Bool = false) {
+    func setShelfExpanded(_ expanded: Bool) {
+        isShelfExpanded = expanded
         guard presentation == .shelf, let panel, panel.isVisible, !isSlidingOut, shelfRestingFrame != .zero,
               let screen = NSScreen.screens.first(where: { $0.frame.intersects(shelfRestingFrame) }) else { return }
-        let height: CGFloat
-        if expanded {
-            height = (screen.visibleFrame.height * 0.58).rounded()
-        } else if showsShortcuts {
-            height = ShelfPlacement.height + ShelfPlacement.shortcutsExtraHeight
-        } else {
-            height = ShelfPlacement.height
-        }
+        let height: CGFloat = expanded
+            ? (screen.visibleFrame.height * 0.58).rounded()
+            : ShelfPlacement.height
         // 以条摆好时的落点为准，不用 panel.frame：刚打开就按 ⌘E 时入场动画还没滑到位，
         // 按半路的位置算会让条停在屏幕外一截
         var frame = shelfRestingFrame
@@ -524,6 +534,35 @@ final class QuickPanelWindowController {
             ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
             panel.animator().setFrame(frame, display: true)
         }
+    }
+
+    /// 屏幕参数变化（外接屏插拔、分辨率缩放切换、Dock 位置或宽度调整）时，重新适配贴边条宽度与位置。
+    private func adaptShelfFrameForScreenChange() {
+        guard presentation == .shelf, let panel, panel.isVisible, !isSlidingOut else { return }
+        let reference = shelfRestingFrame != .zero ? shelfRestingFrame : panel.frame
+        guard let screen = NSScreen.screens.first(where: { $0.frame.intersects(reference) })
+                ?? NSScreen.screenWithMouse ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        let dock = layoutState?.shelfDock ?? .bottom
+        let visible = screen.visibleFrame
+        shelfRestingFrame = ShelfPlacement.frame(dock: dock, height: ShelfPlacement.height, visibleFrame: visible)
+        var target = shelfRestingFrame
+        if isShelfExpanded {
+            let expandedHeight = (visible.height * 0.58).rounded()
+            if dock == .top { target.origin.y = shelfRestingFrame.maxY - expandedHeight }
+            target.size.height = expandedHeight
+        }
+        panel.setFrame(target, display: true)
+        syncShadow(to: panel)
+    }
+
+    /// 同步 Cmd+Tab 拦截状态：仅在面板可见、持有 key 焦点、未置顶且无模态框时拦截，以免干扰系统应用切换。
+    private func syncCmdTabInterceptor() {
+        let active = (panel?.isVisible == true)
+            && (panel?.isKeyWindow == true)
+            && !isPinned
+            && !suppressDismiss
+            && NSApp.modalWindow == nil
+        QuickPanelCmdTabInterceptor.shared.setActive(active)
     }
 
     /// macOS 26 (Tahoe) 的窗口协调器（NSWMWindowCoordinator）在 orderOut 一个**可成为
@@ -1015,14 +1054,33 @@ final class QuickPanelWindowController {
                 self.dismiss(animated: true)
             }
         }
+        // Panel became key (sync Cmd+Tab interception state)
+        becomeKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncCmdTabInterceptor()
+            }
+        }
         // Panel lost key (e.g. another window took focus, or Cmd+Tab)
         resignKeyObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification,
             object: panel,
-            queue: nil
+            queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.handleResignKey()
+            }
+        }
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.adaptShelfFrameForScreenChange()
             }
         }
         // 置顶悬浮时用户会在多个 App 间切换。粘贴目标 previousApp 原本只在 show() 时记录一次，
@@ -1052,9 +1110,17 @@ final class QuickPanelWindowController {
             NotificationCenter.default.removeObserver(obs)
             deactivationObserver = nil
         }
+        if let obs = becomeKeyObserver {
+            NotificationCenter.default.removeObserver(obs)
+            becomeKeyObserver = nil
+        }
         if let obs = resignKeyObserver {
             NotificationCenter.default.removeObserver(obs)
             resignKeyObserver = nil
+        }
+        if let obs = screenParametersObserver {
+            NotificationCenter.default.removeObserver(obs)
+            screenParametersObserver = nil
         }
         if let obs = pinnedActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(obs)

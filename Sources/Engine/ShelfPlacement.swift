@@ -13,12 +13,8 @@ enum ShelfPlacement {
     static let horizontalMargin: CGFloat = 10
     /// 条离所贴那条边（程序坞上沿 / 菜单栏下沿）的距离
     static let edgeGap: CGFloat = 8
-    /// 宽屏上不铺满：超过这个宽度就居中限宽，免得看一遍要横扫整块屏幕
-    static let maxWidth: CGFloat = 1800
-    /// 条的高度：顶栏 44 + 卡片区 202（上下留白 10 + 16，卡片 176）+ 底栏 46。第一期固定，不支持拖动调整
-    static let height: CGFloat = 292
-    /// 贴边条展开全部快捷键说明条时的额外高度
-    static let shortcutsExtraHeight: CGFloat = 46
+    /// 条的高度：顶栏 44 + 卡片区 202（上下留白 10 + 16，卡片 176）
+    static let height: CGFloat = 246
 
     /// 输入位置离条的上沿不到这么远，也算会被挡住：光标贴着条边很难看清
     static let coverMargin: CGFloat = 24
@@ -38,9 +34,9 @@ enum ShelfPlacement {
         }
     }
 
-    /// 贴边条窗口的 frame。
+    /// 贴边条窗口的 frame：根据当前显示器的可用宽度自动适配（左右各保留 horizontalMargin）。
     static func frame(dock: Dock, height: CGFloat, visibleFrame: CGRect) -> CGRect {
-        let width = min(visibleFrame.width - horizontalMargin * 2, maxWidth).rounded()
+        let width = max(0, (visibleFrame.width - horizontalMargin * 2).rounded())
         let x = (visibleFrame.midX - width / 2).rounded()
         let y: CGFloat = switch dock {
         case .bottom: visibleFrame.minY + edgeGap
