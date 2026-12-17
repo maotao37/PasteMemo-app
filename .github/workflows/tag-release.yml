@@ -20,8 +20,8 @@ permissions:
 jobs:
   build-dmgs:
     name: 构建 DMG (${{ matrix.arch }})
-    # The app uses Vision APIs introduced in the macOS 26 SDK.
-    runs-on: macos-26
+    # 切换到 xcode-27（macOS 27 + Xcode 27）环境进行构建（最低仍兼容 macOS 26 引入的 Vision API）
+    runs-on: xcode-27
     strategy:
       matrix:
         # 仅构建 arm64（Apple Silicon）架构
@@ -32,7 +32,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 验证 Xcode 26 与 Swift 6 环境
+      - name: 验证 Xcode 27 与 Swift 环境
         run: |
           xcodebuild -version
           swift --version

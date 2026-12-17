@@ -1,6 +1,6 @@
 #!/bin/bash
 # CI 打包脚本：仅构建 arm64 架构 DMG，并执行 Developer ID 签名、公证与装订。
-# 运行于 GitHub Actions macos-26 环境（见 .github/workflows/build-sign.yml）。
+# 运行于 GitHub Actions xcode-27 环境（macOS 27，见 .github/workflows/build-sign.yml）。
 #
 # Required env (set up by the workflow):
 #   SIGN_IDENTITY    — "Developer ID Application: ..." present in the keychain
@@ -69,14 +69,8 @@ notarize_dmg() {
     xcrun stapler staple "$DMG"
 }
 
-# Fail fast if a binary was linked with the wrong SDK version recorded in
-# LC_BUILD_VERSION. macOS uses that field for "linked-on-or-after" checks: a
-# stale value (e.g. 14.0 = the deployment target) makes the whole app render
-# with the legacy window chrome — old traffic lights, old sidebar material, no
-# Liquid Glass — even on macOS 26+. Seen locally with Xcode 27 / Swift 6.4,
-# whose default `swiftbuild` backend writes the deployment target there;
-# `--build-system native` records it correctly. The macos-26 runner (Xcode 26.x)
-# is unaffected today; this guard is for the day the runner moves to Xcode 27.
+# 校验产物 LC_BUILD_VERSION 中的 sdk 字段，避免 Xcode 27+ 默认 swiftbuild 后端写入
+# deployment target（14.0）导致系统按旧版外观渲染；配合 --build-system native 使用。
 assert_linked_sdk() {
     local BIN=$1
     local EXPECTED ACTUAL
@@ -96,16 +90,17 @@ build_arch() {
     local APP_BUNDLE="$RELEASE_DIR/$APP_NAME-$ARCH.app"
 
     echo "  Building for $ARCH..."
-    # -Osize: workaround for Swift 6.3 compiler crash in CopyPropagation pass (Xcode 26 beta)
-    swift build -c release --arch "$ARCH" -Xswiftc -Osize "${APPINTENTS_SWIFTC_FLAGS[@]}" 2>&1
+    # 使用 --build-system native 确保 Xcode 27+ 正确写入工具链 SDK 版本与产物路径
+    # -Osize: 规避 Swift 6.3 编译器在 CopyPropagation 阶段的崩溃问题
+    swift build -c release --arch "$ARCH" --build-system native -Xswiftc -Osize "${APPINTENTS_SWIFTC_FLAGS[@]}" 2>&1
 
     local BIN_PATH
-    BIN_PATH=$(swift build -c release --arch "$ARCH" -Xswiftc -Osize --show-bin-path)
+    BIN_PATH=$(swift build -c release --arch "$ARCH" --build-system native -Xswiftc -Osize --show-bin-path)
     mkdir -p "$APP_BUNDLE/Contents/MacOS"
     cp "$BIN_PATH/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
-    # Build and install the MCP CLI proxy alongside the main binary.
-    swift build -c release --arch "$ARCH" -Xswiftc -Osize --product pastememo-mcp "${APPINTENTS_SWIFTC_FLAGS[@]}" 2>&1
+    # 构建并安装 MCP CLI 代理工具
+    swift build -c release --arch "$ARCH" --build-system native -Xswiftc -Osize --product pastememo-mcp "${APPINTENTS_SWIFTC_FLAGS[@]}" 2>&1
     cp "$BIN_PATH/pastememo-mcp" "$APP_BUNDLE/Contents/MacOS/pastememo-mcp"
     chmod +x "$APP_BUNDLE/Contents/MacOS/pastememo-mcp"
 

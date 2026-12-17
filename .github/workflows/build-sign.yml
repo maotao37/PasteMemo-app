@@ -1,7 +1,7 @@
 name: Build, sign & notarize DMGs
 
-# 仅构建 arm64 架构 DMG，并在 macos-26 runner 上完成 Developer ID 签名与公证
-# （代码依赖 Xcode 26 SDK）。两个发布渠道均通过手动触发；beta 版本号格式如 1.7.13-beta.1。
+# 仅构建 arm64 架构 DMG，并在 xcode-27 runner（macOS 27）上完成 Developer ID 签名与公证
+# （使用 Xcode 27 工具链构建）。两个发布渠道均通过手动触发；beta 版本号格式如 1.7.13-beta.1。
 # 构建产物将提供给 `release-stage.sh --ci` 下载并继续执行后续暂存与发布流程。
 #
 # Secrets used (workflow_dispatch only — never exposed to fork PRs):
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   build-sign:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
