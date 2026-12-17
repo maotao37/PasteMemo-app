@@ -1856,22 +1856,24 @@ struct QuickPanelView: View {
     }
 
     private var shelfMoreContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // 顶部融合操作区：预览按钮、快捷操作、设置
+        let pasteShortcuts = shelfPasteShortcuts
+        let navShortcuts = shelfNavigationShortcuts
+        return VStack(alignment: .leading, spacing: 11) {
+            // 顶部融合操作区：预览开关、快捷操作与设置入口
             HStack(spacing: 8) {
                 if !isTemplateFilterActive, shelfPeekItem != nil {
                     Button {
                         showsShelfMore = false
                         showsShelfPeek.toggle()
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 6) {
                             GlassKeyCap(text: shelfPeekKey(opening: !showsShelfPeek), fontSize: 11, minSize: CGSize(width: 22, height: 22))
                             Text(L10n.tr(showsShelfPeek ? "shelf.peek.close" : "shelf.peek.open"))
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 5)
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
@@ -1886,14 +1888,14 @@ struct QuickPanelView: View {
                         showCommandPalette = true
                         isSearchFocused = false
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 6) {
                             GlassKeyCap(text: "⌘K", fontSize: 11, minSize: CGSize(width: 22, height: 22))
                             Text(L10n.tr("cmd.title"))
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 5)
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
@@ -1902,14 +1904,14 @@ struct QuickPanelView: View {
                     .pointerCursor()
                 }
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 12)
 
                 Button {
                     showsShelfMore = false
                     handleDismiss()
                     AppAction.shared.openSettings?()
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Image(systemName: "gearshape")
                             .font(.system(size: 11.5, weight: .medium))
                         Text(L10n.tr("menu.settings"))
@@ -1917,7 +1919,7 @@ struct QuickPanelView: View {
                             .lineLimit(1)
                     }
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 5)
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
@@ -1926,79 +1928,126 @@ struct QuickPanelView: View {
                 .pointerCursor()
             }
 
+            if !pasteShortcuts.isEmpty {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(height: 0.5)
+
+                VStack(alignment: .leading, spacing: 7) {
+                    if !isTemplateFilterActive, (selectedItemIDs.count > 1 || isPicking) {
+                        Text(L10n.tr("quick.multiSelected", selectedItemIDs.count))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    shelfShortcutGrid(pasteShortcuts)
+                }
+            }
+
             Rectangle()
                 .fill(Color.primary.opacity(0.08))
                 .frame(height: 0.5)
 
-            // 快捷键提示区（融合原底栏主动作与展开快捷键列表）
-            HStack {
+            VStack(alignment: .leading, spacing: 7) {
                 Text(L10n.tr("help.shortcuts"))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
-                Spacer()
-                if !isTemplateFilterActive, (selectedItemIDs.count > 1 || isPicking) {
-                    Text(L10n.tr("quick.multiSelected", selectedItemIDs.count))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
+                shelfShortcutGrid(navShortcuts)
             }
-
-            ScrollView(.vertical, showsIndicators: false) {
-                WrappingHStack(spacing: 10, lineSpacing: 8, alignment: .leading) {
-                    if isTemplateFilterActive {
-                        footerKey("↵", quickPanelAutoPaste ? L10n.tr("quick.pasteAction") : L10n.tr("action.copy"))
-                        if quickPanelAutoPaste {
-                            footerKey("⌘↵", L10n.tr("action.copy"))
-                        }
-                    } else if isMultiSelected {
-                        footerKey("↵", quickPanelAutoPaste ? (isTargetFinder ? L10n.tr("quick.saveToFolder") : L10n.tr("quick.batchPaste")) : L10n.tr("action.copy"))
-                        if quickPanelAutoPaste, !isTargetFinder {
-                            footerKey("⇧↵", L10n.tr("quick.pasteNewLine"))
-                        }
-                        footerKey("⌥↵", L10n.tr("cmd.pasteAsFile"))
-                        footerKey("⌘↵", quickPanelAutoPaste ? L10n.tr("action.pasteAsPlainText") : L10n.tr("cmd.copyAsPlainText"))
-                    } else if let cur = currentItem {
-                        footerKey("↵", primaryFooterLabel(for: cur))
-                        if quickPanelAutoPaste,
-                           !(cur.pasteableImageData != nil && canPasteToFinderFolder),
-                           !canSaveTextToFolder {
-                            footerKey("⇧↵", L10n.tr("quick.pasteNewLine"))
-                        }
-                        footerKey("⌥↵", L10n.tr("cmd.pasteAsFile"))
-                        if let cmdEnterLabel = cmdEnterFooterLabel(for: cur) {
-                            footerKey("⌘↵", cmdEnterLabel)
-                        }
-                        if cur.isSensitive {
-                            footerKey("⌥", L10n.tr("sensitive.peek"))
-                        }
-                    }
-
-                    footerKey("←→", L10n.tr("quick.navigate"))
-                    footerKey("⇥", L10n.tr("quick.switchType"))
-                    if !isTemplateFilterActive {
-                        footerKey("↑↓", L10n.tr(showsShelfPeek ? "shelf.peek.close" : "shelf.peek.open"))
-                        footerKey("␣", L10n.tr("shelfIntro.order.title"))
-                    }
-                    footerKey("⌘O", cmdOFooterLabel)
-                    footerKey("⌘E", L10n.tr("action.edit"))
-                    footerKey("⌘T", isPanelPinned ? L10n.tr("quickPanel.unpin") : L10n.tr("quickPanel.pin"))
-                    if !HotkeyManager.shared.isManagerCleared {
-                        footerKey(
-                            shortcutDisplayString(
-                                keyCode: HotkeyManager.shared.managerKeyCode,
-                                modifiers: HotkeyManager.shared.managerModifiers
-                            ),
-                            L10n.tr("menu.openMain")
-                        )
-                    }
-                    footerKey("⌘⌫", L10n.tr("quick.delete"))
-                    footerKey("esc", L10n.tr("quick.close"))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+    }
+
+    private var shelfPasteShortcuts: [(key: String, label: String)] {
+        var items: [(String, String)] = []
+        if isTemplateFilterActive {
+            items.append(("↵", quickPanelAutoPaste ? L10n.tr("quick.pasteAction") : L10n.tr("action.copy")))
+            if quickPanelAutoPaste {
+                items.append(("⌘↵", L10n.tr("action.copy")))
+            }
+        } else if isMultiSelected {
+            items.append(("↵", quickPanelAutoPaste ? (isTargetFinder ? L10n.tr("quick.saveToFolder") : L10n.tr("quick.batchPaste")) : L10n.tr("action.copy")))
+            if quickPanelAutoPaste, !isTargetFinder {
+                items.append(("⇧↵", L10n.tr("quick.pasteNewLine")))
+            }
+            items.append(("⌥↵", L10n.tr("cmd.pasteAsFile")))
+            items.append(("⌘↵", quickPanelAutoPaste ? L10n.tr("action.pasteAsPlainText") : L10n.tr("cmd.copyAsPlainText")))
+        } else if let cur = currentItem {
+            items.append(("↵", primaryFooterLabel(for: cur)))
+            if quickPanelAutoPaste,
+               !(cur.pasteableImageData != nil && canPasteToFinderFolder),
+               !canSaveTextToFolder {
+                items.append(("⇧↵", L10n.tr("quick.pasteNewLine")))
+            }
+            items.append(("⌥↵", L10n.tr("cmd.pasteAsFile")))
+            if let cmdEnterLabel = cmdEnterFooterLabel(for: cur) {
+                items.append(("⌘↵", cmdEnterLabel))
+            }
+            if cur.isSensitive {
+                items.append(("⌥", L10n.tr("sensitive.peek")))
+            }
+        }
+        return items
+    }
+
+    private var shelfNavigationShortcuts: [(key: String, label: String)] {
+        var items: [(String, String)] = [
+            ("←→", L10n.tr("quick.navigate")),
+            ("⇥", L10n.tr("quick.switchType")),
+        ]
+        if !isTemplateFilterActive {
+            items.append(("↑↓", L10n.tr(showsShelfPeek ? "shelf.peek.close" : "shelf.peek.open")))
+            items.append(("␣", L10n.tr("shelfIntro.order.title")))
+            items.append(("⌘O", cmdOFooterLabel))
+            items.append(("⌘E", L10n.tr("action.edit")))
+        }
+        items.append(("⌘T", isPanelPinned ? L10n.tr("quickPanel.unpin") : L10n.tr("quickPanel.pin")))
+        if !isTemplateFilterActive {
+            items.append(("⌘⌫", L10n.tr("quick.delete")))
+        }
+        if !HotkeyManager.shared.isManagerCleared {
+            items.append((
+                shortcutDisplayString(
+                    keyCode: HotkeyManager.shared.managerKeyCode,
+                    modifiers: HotkeyManager.shared.managerModifiers
+                ),
+                L10n.tr("menu.openMain")
+            ))
+        }
+        items.append(("esc", L10n.tr("quick.close")))
+        return items
+    }
+
+    /// 双列对齐网格：左右两列各自对齐键帽起止位置，避免碎片化流式换行带来的杂乱感
+    private func shelfShortcutGrid(_ items: [(key: String, label: String)]) -> some View {
+        let rowCount = (items.count + 1) / 2
+        return Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 7) {
+            ForEach(0..<rowCount, id: \.self) { row in
+                GridRow {
+                    let left = items[row * 2]
+                    shelfShortcutCell(key: left.key, label: left.label)
+                    if row * 2 + 1 < items.count {
+                        let right = items[row * 2 + 1]
+                        shelfShortcutCell(key: right.key, label: right.label)
+                    } else {
+                        Color.clear
+                            .frame(height: 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private func shelfShortcutCell(key: String, label: String) -> some View {
+        HStack(spacing: 8) {
+            GlassKeyCap(text: key, fontSize: 11, minSize: CGSize(width: 24, height: 22))
+                .frame(minWidth: 42, alignment: .leading)
+            Text(label)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var shelfStrip: some View {

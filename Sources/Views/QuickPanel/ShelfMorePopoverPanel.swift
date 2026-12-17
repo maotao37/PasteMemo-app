@@ -14,8 +14,9 @@ import SwiftUI
 final class ShelfMorePopoverPanel {
     static let shared = ShelfMorePopoverPanel()
 
-    private static let width: CGFloat = 340
-    private static let maxHeight: CGFloat = 420
+    private static let minWidth: CGFloat = 390
+    private static let maxWidth: CGFloat = 560
+    private static let maxHeight: CGFloat = 560
     private static let minHeight: CGFloat = 60
     /// 浮窗与贴边条边缘之间的空隙
     private static let gap: CGFloat = 10
@@ -63,18 +64,30 @@ final class ShelfMorePopoverPanel {
             ? visible.maxY - shelf.maxY - Self.gap * 2
             : shelf.minY - visible.minY - Self.gap * 2
         let allowedMaxHeight = min(Self.maxHeight, max(Self.minHeight, room))
-        let width = min(Self.width, visible.width - 24)
+        let screenMaxWidth = max(240, visible.width - 24)
+        let allowedMaxWidth = min(Self.maxWidth, screenMaxWidth)
+        let allowedMinWidth = min(Self.minWidth, allowedMaxWidth)
 
-        // 先测量内容理想高度，使浮窗紧贴内容
-        let probe = NSHostingView(rootView: AnyView(content))
-        probe.sizingOptions = [.intrinsicContentSize]
-        probe.frame = NSRect(x: 0, y: 0, width: width, height: allowedMaxHeight)
-        probe.layoutSubtreeIfNeeded()
-        var measured = probe.intrinsicContentSize.height
-        if !measured.isFinite || measured < Self.minHeight {
-            measured = Self.minHeight
-        }
-        let height = min(allowedMaxHeight, measured)
+        // 先测内容的自然理想宽度，让浮窗宽度根据内容自动适配（避免过窄挤乱或过宽空旷）
+        let widthProbe = NSHostingView(rootView: AnyView(content.fixedSize()))
+        widthProbe.sizingOptions = [.intrinsicContentSize]
+        widthProbe.layoutSubtreeIfNeeded()
+        let idealWidth = ceil(max(widthProbe.fittingSize.width, widthProbe.intrinsicContentSize.width))
+        let width = min(allowedMaxWidth, max(allowedMinWidth, idealWidth)).rounded()
+
+        // 锁死最终宽度后再测精确高度：SwiftUI 根视图收到确定宽度提案，测量结果与真实展示完全一致
+        let sizedContent = AnyView(
+            content
+                .frame(width: width)
+                .fixedSize(horizontal: false, vertical: true)
+        )
+        let heightProbe = NSHostingView(rootView: sizedContent)
+        heightProbe.sizingOptions = [.intrinsicContentSize]
+        heightProbe.frame = NSRect(x: 0, y: 0, width: width, height: 2000)
+        heightProbe.layoutSubtreeIfNeeded()
+        let naturalHeight = ceil(max(heightProbe.fittingSize.height, heightProbe.intrinsicContentSize.height))
+        let needsScroll = naturalHeight > allowedMaxHeight
+        let height = (needsScroll ? allowedMaxHeight : max(Self.minHeight, naturalHeight)).rounded()
 
         // 水平方向右边缘对齐右上角触发按钮（无按钮锚点时对齐贴边条右侧）
         let anchorScreenRight: CGFloat
@@ -85,13 +98,25 @@ final class ShelfMorePopoverPanel {
         }
         let x = min(max(anchorScreenRight - width, visible.minX + 12), visible.maxX - width - 12)
         let y = dock == .bottom ? shelf.maxY + Self.gap : shelf.minY - Self.gap - height
-        let frame = NSRect(x: x.rounded(), y: y.rounded(), width: width.rounded(), height: height.rounded())
+        let frame = NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
 
         let panel = self.panel ?? makePanel()
         self.panel = panel
         let hosting = self.hosting ?? makeHosting(in: panel)
         self.hosting = hosting
-        hosting.rootView = AnyView(content)
+        if needsScroll {
+            hosting.rootView = AnyView(
+                ScrollView(.vertical, showsIndicators: true) {
+                    sizedContent
+                }
+                .frame(width: width, height: height)
+            )
+        } else {
+            hosting.rootView = AnyView(
+                sizedContent
+                    .frame(width: width, height: height, alignment: .top)
+            )
+        }
 
         let shadowPanel = self.shadowPanel ?? DiffuseShadow.makePanel(level: parent.level + 1)
         self.shadowPanel = shadowPanel
@@ -105,6 +130,8 @@ final class ShelfMorePopoverPanel {
         }
         shadowPanel.setFrame(shadowFrame, display: false)
         panel.setFrame(frame, display: true)
+        hosting.frame = NSRect(origin: .zero, size: frame.size)
+        hosting.layoutSubtreeIfNeeded()
 
         panel.level = parent.level + 1
         shadowPanel.level = parent.level + 1
