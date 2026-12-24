@@ -181,6 +181,15 @@ struct QuickPanelView: View {
     @State private var showsShelfPeek = false
     /// 贴边条右上角更多与快捷键浮窗开着：不占据贴边条自身高度与历史记录空间
     @State private var showsShelfMore = false
+    /// 贴边条折叠式搜索是否主动展开（输入字符、组字或存在过滤 pill 时也会自动展开）
+    @State private var isShelfSearchExpanded = false
+    /// 贴边条搜索控件在窗口中的左边缘 X，用于精准锚定 `/` 建议浮层
+    @State private var shelfSearchLeadingX: CGFloat = 16
+    /// 贴边条当前悬停的导航标签，用于轻量悬停反馈
+    @State private var hoveredShelfTab: QuickFilter?
+    /// 贴边条选中胶囊切换动画命名空间（居中态与横向滚动态各自独立，避免 ViewThatFits 双分支 ID 冲突）
+    @Namespace private var shelfTabNamespace
+    @Namespace private var shelfTabScrollNamespace
     @State private var cachedGroupedItems: [GroupedItem<ClipItem>] = []
     @State private var cachedHistoryRows: [ClipHistoryListBuilder.Row] = []
     @State private var cachedHistoryRowIndexByID: [PersistentIdentifier: Int] = [:]
@@ -494,6 +503,9 @@ struct QuickPanelView: View {
         .onChange(of: selectedFilter) {
             if showsShelfMore { syncShelfMorePopover() }
         }
+        .onChange(of: isPanelPinned) {
+            if showsShelfMore { syncShelfMorePopover() }
+        }
         .onChange(of: isOnSecondaryPage) {
             // 进编辑 / 拆分页面就收起预览和更多浮窗：编辑完回到条上时不该自己再弹出来
             if isOnSecondaryPage {
@@ -602,10 +614,14 @@ struct QuickPanelView: View {
     private var suggestionsOverlay: some View {
         // 悬浮搜索过滤建议菜单，采用同心连续圆角玻璃浮层，与命令面板材质保持一致
         if isShowingSuggestions, !isOnSecondaryPage {
+            let shelfLeadingOffset = max(12, min(shelfSearchLeadingX, max(12, layoutState.width - 282)))
             VStack(spacing: 0) {
-                // 贴边条的顶栏只有 44 高，浮层紧贴在搜索框下面
-                Spacer().frame(height: layoutState.isShelf ? 42 : 48)
-                HStack {
+                // 贴边条浮层紧贴顶栏搜索框下方，窗口形态紧贴顶部搜索栏下方
+                Spacer().frame(height: layoutState.isShelf ? ShelfPlacement.headerHeight - 4 : 48)
+                HStack(spacing: 0) {
+                    if layoutState.isShelf {
+                        Spacer().frame(width: shelfLeadingOffset)
+                    }
                     groupSuggestions
                         .padding(.vertical, 6)
                         .padding(.horizontal, 4)
@@ -613,7 +629,7 @@ struct QuickPanelView: View {
                         .frame(maxWidth: 270)
                     Spacer()
                 }
-                .padding(.horizontal, layoutState.isShelf ? 12 : 16)
+                .padding(.horizontal, layoutState.isShelf ? 0 : 16)
                 Spacer()
             }
         }
@@ -647,6 +663,8 @@ struct QuickPanelView: View {
         store.isActive = false
         showsShelfPeek = false
         showsShelfMore = false
+        isShelfSearchExpanded = false
+        hoveredShelfTab = nil
         if layoutState.isShelf { showAllShortcuts = false }
         ShelfPeekPanel.shared.hide()
         ShelfMorePopoverPanel.shared.hide()
@@ -687,6 +705,8 @@ struct QuickPanelView: View {
         showsShortcutNumbers = false
         showsShelfPeek = false
         showsShelfMore = false
+        isShelfSearchExpanded = false
+        hoveredShelfTab = nil
         if layoutState.isShelf { showAllShortcuts = false }
         // 拖拽切标签的途中被 Esc / 失焦关掉面板时手势收不到 onEnded，
         // 残留的拖拽位置会让下次打开滑块停在没被选中的标签上、还是鼓大的。
@@ -912,10 +932,10 @@ struct QuickPanelView: View {
     /// Tallest the `/` suggestion dropdown is allowed to get; beyond this it scrolls.
     private static let suggestionsMaxHeight: CGFloat = 280
 
-    /// 贴边条浮层收在卡片区内（顶栏 44 与底部之间留出边距），放不下的在浮层里滚动
+    /// 贴边条浮层收在卡片区内（顶栏与底部之间留出边距），放不下的在浮层里滚动
     private var suggestionsMaxHeight: CGFloat {
         guard layoutState.isShelf else { return Self.suggestionsMaxHeight }
-        return max(100, ShelfPlacement.height - 44 - 14)
+        return max(100, ShelfPlacement.height - ShelfPlacement.headerHeight - 16)
     }
 
     @ViewBuilder
@@ -1730,44 +1750,80 @@ struct QuickPanelView: View {
 
     // MARK: - Shelf
 
-    /// 贴边条的单行顶栏：搜索 | 分类标签 | 粘贴目标、⌘K、固定
-    private var shelfHeader: some View {
-        HStack(spacing: 14) {
-            shelfSearchField
-                .frame(width: 240)
-            Group {
-                if shouldShowTabBar {
-                    // 不套 NonDraggableArea：它里面是一层独立的 NSHostingView，不继承根视图的
-                    // ignoresSafeArea。顶栏落在窗口（隐藏的）标题栏那一截里，这层宿主视图会给
-                    // 标题栏让出顶部安全区，把标签挤到下面、贴着卡片。贴边条本来就不能拖动，
-                    // 也用不着它防「点标签时窗口被拖动」。
-                    tabBar
-                } else {
-                    Color.clear
-                }
-            }
-            .frame(maxWidth: .infinity)
-            shelfTrailing
-        }
-        .frame(height: 44)
-        .padding(.horizontal, 12)
+    /// 贴边条搜索框当前是否应呈现展开状态
+    private var isShelfSearchVisible: Bool {
+        isShelfSearchExpanded || !searchText.isEmpty || pill != nil || isIMEComposing
     }
 
-    private var shelfSearchField: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.tertiary)
-            if let pill {
-                pillView(for: pill)
+    /// 贴边条极简居中顶栏：居中放置「折叠式放大镜 + 扁平彩色圆点导航 + 新建分组(+)」，
+    /// 最右侧仅保留一枚弱化的「更多(...)」按钮（固定面板与总数徽章收纳进更多浮窗）。
+    private var shelfHeader: some View {
+        ZStack {
+            HStack(spacing: 10) {
+                shelfSearchControl
+                if shouldShowTabBar {
+                    shelfTabStrip
+                }
+                shelfNewGroupButton
             }
-            // placeholder 自己画，理由同窗口形态的搜索栏
+            .padding(.horizontal, 48)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .overlay(alignment: .trailing) {
+            shelfMoreButton
+                .padding(.trailing, 16)
+        }
+        .frame(height: ShelfPlacement.headerHeight)
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: isShelfSearchVisible)
+    }
+
+    /// 贴边条折叠式搜索控件：平时仅显示一枚干净放大镜，仍保持底层 TextField 挂载并聚焦，
+    /// 确保用户打开贴边条直接打字、拼音组字或键入 `/` 时无缝原地展开、不丢任何字符。
+    private var shelfSearchControl: some View {
+        let isDark = colorScheme == .dark
+        return HStack(spacing: isShelfSearchVisible ? 6 : 0) {
+            Button {
+                if isShelfSearchVisible, searchText.isEmpty, pill == nil {
+                    isShelfSearchExpanded = false
+                } else {
+                    isShelfSearchExpanded = true
+                    isSearchFocused = true
+                }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: isShelfSearchVisible ? 12.5 : 14.5, weight: .medium))
+                    .foregroundStyle(
+                        isShelfSearchVisible
+                            ? Color.primary.opacity(0.65)
+                            : Color.primary.opacity(0.75)
+                    )
+                    .frame(width: isShelfSearchVisible ? 18 : 28, height: 28)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .pointerCursor()
+            .help(L10n.tr("quick.search") + " (⌘F)")
+
+            if isShelfSearchVisible {
+                if let pill {
+                    pillView(for: pill)
+                }
+            }
+
+            // 折叠态时将真实输入框压缩到 1pt 透明占位，保证打开贴边条直接键入即可即时触发搜索
             TextField("", text: $searchText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($isSearchFocused)
+                .frame(
+                    width: isShelfSearchVisible ? nil : 1,
+                    height: isShelfSearchVisible ? nil : 1
+                )
+                .frame(minWidth: isShelfSearchVisible ? 124 : 1, maxWidth: isShelfSearchVisible ? 190 : 1)
+                .opacity(isShelfSearchVisible ? 1 : 0.001)
+                .allowsHitTesting(isShelfSearchVisible)
                 .overlay(alignment: .leading) {
-                    if searchText.isEmpty, !isIMEComposing {
+                    if isShelfSearchVisible, searchText.isEmpty, !isIMEComposing {
                         Text(L10n.tr("quick.search"))
                             .font(.system(size: 13))
                             .foregroundStyle(Color(nsColor: .placeholderTextColor))
@@ -1775,56 +1831,283 @@ struct QuickPanelView: View {
                             .allowsHitTesting(false)
                     }
                 }
-            if !searchText.isEmpty || pill != nil {
+
+            if isShelfSearchVisible {
                 Button {
                     searchText = ""
                     pill = nil
+                    userTypedSlash = false
+                    isShelfSearchExpanded = false
                     if let id = defaultItem?.persistentModelID { selectItem(id) }
+                    isSearchFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.quaternary)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
+                .pointerCursor()
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, isShelfSearchVisible ? 10 : 0)
         .frame(height: 30)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private var shelfTrailing: some View {
-        HStack(spacing: 10) {
-            pinButton
-            totalCountBadge
-            shelfMoreButton
+        .background {
+            if isShelfSearchVisible {
+                Capsule()
+                    .fill(isDark ? Color.white.opacity(0.11) : Color.black.opacity(0.07))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.06),
+                                lineWidth: 0.5
+                            )
+                    )
+            }
         }
-        .fixedSize()
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { minX in
+            shelfSearchLeadingX = minX
+        }
     }
 
-    /// 贴边条右上角融合按钮：点击后展开独立浮窗，集中承载预览开关、快捷操作与全部快捷键提示
+    /// 贴边条扁平导航标签行：去掉外层玻璃胶囊壳，仅当前选中项呈现半透明柔胶囊高亮，
+    /// 其余项目以彩色圆点/图标 + 文本直接平铺于毛玻璃上；标签过多时自动切换横向滚动。
+    private var shelfTabStrip: some View {
+        ViewThatFits(in: .horizontal) {
+            shelfTabRowContent(namespace: shelfTabNamespace)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    shelfTabRowContent(namespace: shelfTabScrollNamespace)
+                        .padding(.horizontal, 2)
+                }
+                .onChange(of: selectedFilter) {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        proxy.scrollTo(selectedFilter, anchor: nil)
+                    }
+                }
+            }
+        }
+    }
+
+    private func shelfTabRowContent(namespace: Namespace.ID) -> some View {
+        HStack(spacing: 4) {
+            ForEach(filterItems, id: \.filter) { item in
+                shelfTabButton(label: item.label, filter: item.filter, namespace: namespace)
+                    .id(item.filter)
+            }
+        }
+        .padding(.vertical, 2)
+        .animation(.spring(response: 0.26, dampingFraction: 0.84), value: selectedFilter)
+    }
+
+    /// 单个贴边条导航标签：前置彩色圆点/时钟图标 + 文字，选中态平滑切换柔胶囊底
+    private func shelfTabButton(label: String, filter: QuickFilter, namespace: Namespace.ID) -> some View {
+        let isActive = selectedFilter == filter
+        let isHovered = hoveredShelfTab == filter
+        let isDark = colorScheme == .dark
+        return Button {
+            let target: QuickFilter = (selectedFilter == filter && filter != .all) ? .all : filter
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                selectedFilter = target
+                if searchText.isEmpty, pill == nil {
+                    isShelfSearchExpanded = false
+                }
+            }
+            isSearchFocused = true
+        } label: {
+            HStack(spacing: 6) {
+                shelfTabIndicator(for: filter, isActive: isActive)
+                Text(label)
+                    .font(.system(size: 13, weight: isActive ? .semibold : .medium))
+                    .foregroundStyle(isActive ? Color.primary : Color.primary.opacity(0.76))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 28)
+            .background {
+                if isActive {
+                    Capsule()
+                        .fill(isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.085))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    isDark ? Color.white.opacity(0.14) : Color.white.opacity(0.35),
+                                    lineWidth: 0.5
+                                )
+                        )
+                        .matchedGeometryEffect(id: "shelfActiveTab", in: namespace)
+                } else if isHovered {
+                    Capsule()
+                        .fill(Color.primary.opacity(isDark ? 0.08 : 0.045))
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .onHover { hovering in
+            if hovering {
+                hoveredShelfTab = filter
+            } else if hoveredShelfTab == filter {
+                hoveredShelfTab = nil
+            }
+        }
+    }
+
+    /// 贴边条导航标签前置标识：全部用时钟历史图标、分组用自定义彩色圆点（智能分组用双叠圆点）、类型用语义色圆点
+    @ViewBuilder
+    private func shelfTabIndicator(for filter: QuickFilter, isActive: Bool) -> some View {
+        switch filter {
+        case .all:
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(isActive ? Color.primary : Color.primary.opacity(0.72))
+        case .pinned:
+            Circle()
+                .fill(PasteMemoVisualStyle.pinned)
+                .frame(width: 8.5, height: 8.5)
+        case .type(let type):
+            Circle()
+                .fill(typeColors.color(for: type))
+                .frame(width: 8.5, height: 8.5)
+        case .group(let name):
+            let group = store.sidebarCounts.byGroup.first { $0.name == name }
+            let dotColor = shelfGroupDotColor(group: group, fallbackName: name)
+            if group?.isSmart == true {
+                // 智能分组采用双叠圆点，一眼区分普通手动分组与动态规则分组
+                ZStack(alignment: .leading) {
+                    Circle()
+                        .fill(dotColor.opacity(0.45))
+                        .frame(width: 8.5, height: 8.5)
+                        .offset(x: 4)
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 8.5, height: 8.5)
+                }
+                .frame(width: 12.5, height: 8.5)
+            } else {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 8.5, height: 8.5)
+            }
+        case .templates:
+            Image(systemName: "doc.badge.gearshape")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.indigo)
+        case .sms:
+            Circle()
+                .fill(PasteMemoVisualStyle.otp)
+                .frame(width: 8.5, height: 8.5)
+        case .aiAgent:
+            Circle()
+                .fill(PasteMemoVisualStyle.ai)
+                .frame(width: 8.5, height: 8.5)
+        }
+    }
+
+    /// 计算分组圆点色：优先读取分组自定义色，未设置时按名称稳定映射到高辨识度语义色
+    private func shelfGroupDotColor(group: ClipItemStore.SidebarGroup?, fallbackName: String) -> Color {
+        if let hex = group?.color, let color = Color.pasteMemo(hex: hex) {
+            return color
+        }
+        let palette = SmartGroup.availableColors
+        let hash = fallbackName.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }
+        let hex = palette[abs(hash) % palette.count]
+        return Color.pasteMemo(hex: hex) ?? Color.accentColor
+    }
+
+    /// 贴边条顶栏末尾 `+` 按钮：快速新建分组（手动或智能）
+    private var shelfNewGroupButton: some View {
+        Button {
+            createNewGroupFromShelf()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Color.primary.opacity(0.72))
+                .frame(width: 28, height: 28)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .modifier(HoverHighlight())
+        .pointerCursor()
+        .help(L10n.tr("action.newGroup"))
+    }
+
+    /// 从贴边条顶栏 `+` 弹窗新建分组，不干扰当前选中条目
+    private func createNewGroupFromShelf() {
+        isSearchFocused = false
+        let result = QuickPanelWindowController.shared.runModalAbovePanel {
+            GroupEditorPanel.show()
+        }
+        isSearchFocused = true
+        guard let result else { return }
+        let name = result.name
+        let descriptor = FetchDescriptor<SmartGroup>(predicate: #Predicate { $0.name == name })
+        if let existing = try? modelContext.fetch(descriptor).first {
+            existing.icon = result.icon
+            existing.preservesItems = result.preservesItems
+            existing.color = result.color
+            existing.layoutRaw = result.layoutRaw
+            existing.isQuickAccess = result.isQuickAccess
+            existing.kindRaw = result.kindRaw
+            existing.smartQuery = result.smartFilter.query
+            existing.smartContentTypeRaw = result.smartFilter.contentTypeRaw
+            existing.smartSourceApp = result.smartFilter.sourceApp
+            existing.smartFlagRaw = result.smartFilter.flagRaw
+            existing.smartRecentDays = result.smartFilter.recentDays
+            existing.smartMatchModeRaw = result.smartFilter.matchModeRaw
+        } else {
+            let maxOrder = (try? modelContext.fetch(FetchDescriptor<SmartGroup>()))?.map(\.sortOrder).max() ?? -1
+            let group = SmartGroup(
+                name: result.name,
+                icon: result.icon,
+                sortOrder: maxOrder + 1,
+                color: result.color,
+                preservesItems: result.preservesItems,
+                kindRaw: result.kindRaw,
+                layoutRaw: result.layoutRaw,
+                isQuickAccess: result.isQuickAccess,
+                smartQuery: result.smartFilter.query,
+                smartContentTypeRaw: result.smartFilter.contentTypeRaw,
+                smartSourceApp: result.smartFilter.sourceApp,
+                smartFlagRaw: result.smartFilter.flagRaw,
+                smartRecentDays: result.smartFilter.recentDays,
+                smartMatchModeRaw: result.smartFilter.matchModeRaw
+            )
+            modelContext.insert(group)
+        }
+        ClipItemStore.saveAndNotify(modelContext)
+    }
+
+    /// 贴边条右上角弱化「更多」按钮：平时无外框不抢焦点；固定面板时用微弱强调色小点提示状态
     private var shelfMoreButton: some View {
         Button {
             if !showsShelfMore, ShelfMorePopoverPanel.shared.wasJustClosedByClick { return }
             showsShelfMore.toggle()
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(
-                    showsShelfMore ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary)
-                )
-                .frame(width: 28, height: 24)
-                .background(
-                    showsShelfMore ? AnyShapeStyle(Color.accentColor.opacity(0.16)) : AnyShapeStyle(Color.primary.opacity(0.05)),
-                    in: RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: PasteMemoVisualStyle.pillRadius, style: .continuous)
-                        .strokeBorder(showsShelfMore ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.06), lineWidth: 0.5)
-                )
-                .contentShape(Rectangle())
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(
+                        showsShelfMore
+                            ? AnyShapeStyle(Color.accentColor)
+                            : AnyShapeStyle(Color.primary.opacity(0.45))
+                    )
+                    .frame(width: 28, height: 26)
+                    .background(
+                        showsShelfMore ? AnyShapeStyle(Color.accentColor.opacity(0.14)) : AnyShapeStyle(Color.clear),
+                        in: Capsule()
+                    )
+                if isPanelPinned {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 5.5, height: 5.5)
+                        .offset(x: -2, y: 3)
+                }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(HoverHighlight())
         .pointerCursor()
         .help(L10n.tr("help.shortcuts"))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
@@ -1859,8 +2142,31 @@ struct QuickPanelView: View {
         let pasteShortcuts = shelfPasteShortcuts
         let navShortcuts = shelfNavigationShortcuts
         return VStack(alignment: .leading, spacing: 11) {
-            // 顶部融合操作区：预览开关、快捷操作与设置入口
+            // 顶部融合操作区：固定面板、预览开关、快捷操作、总数徽章与设置入口
             HStack(spacing: 8) {
+                Button {
+                    isPanelPinned.toggle()
+                    QuickPanelWindowController.shared.isPinned = isPanelPinned
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: isPanelPinned ? "pin.fill" : "pin")
+                            .font(.system(size: 11.5, weight: .medium))
+                        Text(L10n.tr(isPanelPinned ? "quickPanel.unpin" : "quickPanel.pin"))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(isPanelPinned ? Color.accentColor : Color.primary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        isPanelPinned ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                }
+                .buttonStyle(.plain)
+                .modifier(HoverHighlight())
+                .pointerCursor()
+
                 if !isTemplateFilterActive, shelfPeekItem != nil {
                     Button {
                         showsShelfMore = false
@@ -1904,7 +2210,9 @@ struct QuickPanelView: View {
                     .pointerCursor()
                 }
 
-                Spacer(minLength: 12)
+                Spacer(minLength: 10)
+
+                totalCountBadge
 
                 Button {
                     showsShelfMore = false
@@ -3317,6 +3625,13 @@ struct QuickPanelView: View {
                     return nil
                 }
                 return event
+            case 3: // Cmd+F — 贴边条主动展开搜索框并聚焦
+                if hasCmd, layoutState.isShelf {
+                    isShelfSearchExpanded = true
+                    isSearchFocused = true
+                    return nil
+                }
+                return event
             case 40: // Cmd+K
                 if hasCmd {
                     guard !isTemplateFilterActive, currentItem != nil || isMultiSelected else { return nil }
@@ -3366,10 +3681,18 @@ struct QuickPanelView: View {
                     qlPanel.orderOut(nil)
                     return nil
                 }
-                // Esc 优先清 pill（`/` 选择），pill 不在时关闭面板
+                // Esc 优先清 pill（`/` 选择）；贴边条下若搜索已展开或有搜索词，先清空并收起搜索框，再按 Esc 才关闭面板
                 if pill != nil {
                     pill = nil
                     searchText = ""
+                    isShelfSearchExpanded = false
+                    isSearchFocused = true
+                    return nil
+                }
+                if layoutState.isShelf, isShelfSearchVisible {
+                    searchText = ""
+                    isShelfSearchExpanded = false
+                    if let id = defaultItem?.persistentModelID { selectItem(id) }
                     isSearchFocused = true
                     return nil
                 }

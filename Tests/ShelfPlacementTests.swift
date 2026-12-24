@@ -23,8 +23,8 @@ struct ShelfPlacementTests {
 
     @Test("自动：输入位置在下半屏但条挡不到，仍然贴底")
     func autoLowerHalfButClearDocksBottom() {
-        // 屏幕中线约 509，光标在 400：下半屏，但离条的上沿（324）超过 coverMargin
-        let dock = ShelfPlacement.dock(preference: .auto, anchor: CGPoint(x: 600, y: 400), visibleFrame: visible)
+        // 屏幕中线约 509，光标在 460：下半屏，但离条的上沿（390）超过 coverMargin（24）
+        let dock = ShelfPlacement.dock(preference: .auto, anchor: CGPoint(x: 600, y: 460), visibleFrame: visible)
         #expect(dock == .bottom)
     }
 
@@ -51,7 +51,7 @@ struct ShelfPlacementTests {
 
     @Test("副屏：按副屏自己的可用区域判断")
     func secondaryScreenUsesItsOwnFrame() {
-        // 主屏右边一块 1920×1080 的外接屏，可用区域扣掉菜单栏；贴底时条的上沿在 124
+        // 主屏右边一块 1920×1080 的外接屏，可用区域扣掉菜单栏；贴底时条的上沿在 222
         let external = CGRect(x: 1512, y: -98, width: 1920, height: 1055)
         #expect(ShelfPlacement.dock(preference: .auto, anchor: CGPoint(x: 2000, y: 100), visibleFrame: external) == .top)
         #expect(ShelfPlacement.dock(preference: .auto, anchor: CGPoint(x: 2000, y: 300), visibleFrame: external) == .bottom)
@@ -59,26 +59,26 @@ struct ShelfPlacementTests {
 
     @Test("贴底：两边留边距，底边离程序坞一个间隙")
     func bottomFrame() {
-        let frame = ShelfPlacement.frame(dock: .bottom, height: 246, visibleFrame: visible)
-        #expect(frame == CGRect(x: 10, y: 78, width: 1492, height: 246))
+        let frame = ShelfPlacement.frame(dock: .bottom, height: ShelfPlacement.height, visibleFrame: visible)
+        #expect(frame == CGRect(x: 14, y: 82, width: 1484, height: 308))
     }
 
     @Test("贴顶：顶边离菜单栏一个间隙")
     func topFrame() {
-        let frame = ShelfPlacement.frame(dock: .top, height: 246, visibleFrame: visible)
+        let frame = ShelfPlacement.frame(dock: .top, height: ShelfPlacement.height, visibleFrame: visible)
         #expect(frame.maxY == visible.maxY - ShelfPlacement.edgeGap)
-        #expect(frame.minX == 10)
+        #expect(frame.minX == 14)
     }
 
     @Test("不同显示器宽度：超宽屏与窄屏均按可用宽度自动适配并居中")
     func adaptsToDifferentDisplayWidths() {
         let ultrawide = CGRect(x: 0, y: 0, width: 3440, height: 1400)
-        let wideFrame = ShelfPlacement.frame(dock: .bottom, height: 246, visibleFrame: ultrawide)
+        let wideFrame = ShelfPlacement.frame(dock: .bottom, height: ShelfPlacement.height, visibleFrame: ultrawide)
         #expect(wideFrame.width == ultrawide.width - ShelfPlacement.horizontalMargin * 2)
         #expect(wideFrame.midX == ultrawide.midX)
 
         let compact = CGRect(x: 0, y: 40, width: 1280, height: 760)
-        let compactFrame = ShelfPlacement.frame(dock: .bottom, height: 246, visibleFrame: compact)
+        let compactFrame = ShelfPlacement.frame(dock: .bottom, height: ShelfPlacement.height, visibleFrame: compact)
         #expect(compactFrame.width == compact.width - ShelfPlacement.horizontalMargin * 2)
         #expect(compactFrame.midX == compact.midX)
     }

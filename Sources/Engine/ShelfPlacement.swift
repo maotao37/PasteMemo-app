@@ -10,11 +10,13 @@ enum ShelfPlacement {
     }
 
     /// 条的左右两边离屏幕可用区域的距离
-    static let horizontalMargin: CGFloat = 10
+    static let horizontalMargin: CGFloat = 14
     /// 条离所贴那条边（程序坞上沿 / 菜单栏下沿）的距离
-    static let edgeGap: CGFloat = 8
-    /// 条的高度：顶栏 44 + 卡片区 202（上下留白 10 + 16，卡片 176）
-    static let height: CGFloat = 246
+    static let edgeGap: CGFloat = 12
+    /// 贴边条顶栏高度
+    static let headerHeight: CGFloat = 52
+    /// 条的高度：顶栏 52 + 卡片区 256（上下留白 10 + 18，卡片 228）
+    static let height: CGFloat = 308
 
     /// 输入位置离条的上沿不到这么远，也算会被挡住：光标贴着条边很难看清
     static let coverMargin: CGFloat = 24

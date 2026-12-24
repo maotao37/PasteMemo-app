@@ -17,6 +17,14 @@ private let DEFAULT_HEIGHT: CGFloat = 510
 private let MIN_WIDTH: CGFloat = 360
 private let MIN_HEIGHT: CGFloat = 420
 let PANEL_CORNER_RADIUS: CGFloat = 16
+/// 贴边条形态采用更舒展的连续大圆角，贴合桌面悬浮质感
+let SHELF_CORNER_RADIUS: CGFloat = 24
+
+/// 贴边条形态的通透毛玻璃染色参数：降低遮罩浓度，让壁纸光影柔和透出
+private let SHELF_LIGHT_TINT_ALPHA: CGFloat = 0.34
+private let SHELF_DARK_TINT_ALPHA: CGFloat = 0.42
+private let SHELF_LIGHT_BORDER_ALPHA: CGFloat = 0.58
+private let SHELF_DARK_BORDER_ALPHA: CGFloat = 0.18
 
 /// 面板染色层的不透明度：盖在 behindWindow 模糊之上，决定背后内容透进来多少。
 /// 取值参照 Raycast：黑底前面板本体跟背景几乎同色，彩色背景前能看到一点光晕。
@@ -93,11 +101,27 @@ private class KeyablePanel: NSPanel {
 /// 走 updateLayer 而不是一次性写 layer.backgroundColor —— CGColor 是解析过的静态
 /// 颜色，不会自己跟随深浅色切换，直接设一次会把面板永久留在切换前的底色上。
 class PanelTintView: NSView {
+    /// 是否采用贴边条的高通透毛玻璃染色方案
+    var isShelfStyle = false {
+        didSet {
+            guard isShelfStyle != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            if isShelfStyle {
+                // 贴边条：浅色以极淡暖白提亮透光，深色以低浓度暗灰保持通透层次
+                let color: NSColor = isDark
+                    ? NSColor(white: 0.11, alpha: SHELF_DARK_TINT_ALPHA)
+                    : NSColor.white.withAlphaComponent(SHELF_LIGHT_TINT_ALPHA)
+                layer?.backgroundColor = color.cgColor
+                return
+            }
             let base = NSColor.windowBackgroundColor
             let darken = isDark ? PANEL_DARK_DARKEN : PANEL_LIGHT_DARKEN
             let alpha = isDark ? PANEL_DARK_TINT_ALPHA : PANEL_LIGHT_TINT_ALPHA
@@ -111,11 +135,27 @@ class PanelTintView: NSView {
 /// border 画在所有 sublayer 之上，所以它压在模糊、染色和内容的外沿。同样走
 /// updateLayer 跟随深浅色，理由见 PanelTintView。
 class PanelHostView: NSView {
+    /// 是否采用贴边条的高光镜面描边方案
+    var isShelfStyle = false {
+        didSet {
+            guard isShelfStyle != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            if isShelfStyle {
+                // 贴边条外沿采用柔和白光描边，避免浅色壁纸下出现灰黑边框
+                let border: NSColor = isDark
+                    ? .white.withAlphaComponent(SHELF_DARK_BORDER_ALPHA)
+                    : .white.withAlphaComponent(SHELF_LIGHT_BORDER_ALPHA)
+                layer?.borderColor = border.cgColor
+                return
+            }
             let border: NSColor = isDark
                 ? .white.withAlphaComponent(PANEL_DARK_BORDER_ALPHA)
                 : .black.withAlphaComponent(PANEL_LIGHT_BORDER_ALPHA)
@@ -140,6 +180,11 @@ final class QuickPanelWindowController {
     private(set) var panel: NSPanel?
     /// 只画投影的透明子窗口，垫在面板下面，随面板移动；尺寸变了要 syncShadow 重画。
     private var shadowPanel: NSPanel?
+    /// 面板容器与染色层引用，供窗口形态与贴边条形态动态切换圆角及通透材质
+    private weak var panelHostView: PanelHostView?
+    private weak var panelTintView: PanelTintView?
+    /// 上一次渲染散射阴影时使用的圆角半径，形态切换圆角变化时强制重绘阴影
+    private var lastShadowCornerRadius: CGFloat = PANEL_CORNER_RADIUS
     /// ⌘K 菜单浮窗要挂成它的子窗口（跟随移动），所以需要对外暴露。
     var panelWindow: NSWindow? { panel }
     private var layoutState: QuickPanelLayoutState?
@@ -718,6 +763,9 @@ final class QuickPanelWindowController {
         tint.autoresizingMask = [.width, .height]
         container.addSubview(tint)
 
+        self.panelHostView = container
+        self.panelTintView = tint
+
         container.addSubview(hostingView)
         NSLayoutConstraint.activate([
             hostingView.topAnchor.constraint(equalTo: container.topAnchor),
@@ -780,6 +828,9 @@ final class QuickPanelWindowController {
         switch presentation {
         case .shelf:
             (panel as? KeyablePanel)?.allowsOffscreenFrame = true
+            panelHostView?.isShelfStyle = true
+            panelTintView?.isShelfStyle = true
+            panelHostView?.layer?.cornerRadius = SHELF_CORNER_RADIUS
             // 贴边条的顶栏整个落在（隐藏的）标题栏那一截里：标题栏会先截走点击，标签点不动，
             // 按住还能把整条拖走。藏起标题栏、禁止拖动窗口。
             titlebarContainer(of: panel)?.isHidden = true
@@ -790,6 +841,9 @@ final class QuickPanelWindowController {
             panel.minSize = NSSize(width: MIN_WIDTH, height: ShelfPlacement.height)
         case .window:
             (panel as? KeyablePanel)?.allowsOffscreenFrame = false
+            panelHostView?.isShelfStyle = false
+            panelTintView?.isShelfStyle = false
+            panelHostView?.layer?.cornerRadius = PANEL_CORNER_RADIUS
             titlebarContainer(of: panel)?.isHidden = false
             panel.isMovable = true
             panel.isMovableByWindowBackground = true
@@ -840,13 +894,15 @@ final class QuickPanelWindowController {
         return dock
     }
 
-    /// 让投影子窗口跟上面板的大小。位置由 child window 机制自动跟随，只有尺寸变了
+    /// 让投影子窗口跟上面板的大小与圆角。位置由 child window 机制自动跟随，只有尺寸或圆角变了
     /// 才需要重画（散射范围按轮廓算，不能简单拉伸）。
     private func syncShadow(to panel: NSPanel) {
         guard let shadowPanel else { return }
+        let cornerRadius = presentation == .shelf ? SHELF_CORNER_RADIUS : PANEL_CORNER_RADIUS
         let frame = panel.frame.insetBy(dx: -DiffuseShadow.pad, dy: -DiffuseShadow.pad)
-        if shadowPanel.contentView?.frame.size != frame.size {
-            shadowPanel.contentView = DiffuseShadow.makeView(size: frame.size, cornerRadius: PANEL_CORNER_RADIUS, contactLineInDark: true)
+        if shadowPanel.contentView?.frame.size != frame.size || lastShadowCornerRadius != cornerRadius {
+            shadowPanel.contentView = DiffuseShadow.makeView(size: frame.size, cornerRadius: cornerRadius, contactLineInDark: true)
+            lastShadowCornerRadius = cornerRadius
         }
         shadowPanel.setFrame(frame, display: true)
     }

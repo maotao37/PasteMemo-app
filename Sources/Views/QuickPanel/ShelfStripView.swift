@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import AppKit
 
-/// 贴边条的横向卡片列表：按时间分组，组之间用竖排标签隔开。
+/// 贴边条的横向卡片列表：连贯展示全部历史卡片（每张卡片标题带已含相对时间，不插时间分隔线）。
 ///
 /// 和图片瀑布流同一个分工：这里只负责渲染、上报点击和位置；选中、粘贴、多选这些
 /// 行为都在 QuickPanelView，状态从那边传进来。
@@ -33,29 +33,30 @@ struct ShelfStripView: View {
     /// 卡片位置存在引用类型里：每张卡片滚动时都会更新位置，放进 @State 会让整条列表反复重绘
     @State private var frames = CardFrameStore()
 
+    private var flatItems: [ClipItem] {
+        groups.flatMap(\.items)
+    }
+
     private var itemIDs: [PersistentIdentifier] {
-        groups.flatMap(\.items).map(\.persistentModelID)
+        flatItems.map(\.persistentModelID)
     }
 
     private var trailingIDs: Set<PersistentIdentifier> {
-        Set(groups.flatMap(\.items).suffix(6).map(\.persistentModelID))
+        Set(flatItems.suffix(6).map(\.persistentModelID))
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: ShelfCardMetrics.spacing) {
-                    ForEach(groups, id: \.group) { group in
-                        ShelfGroupLabel(text: group.group.label)
-                        ForEach(group.items, id: \.persistentModelID) { item in
-                            card(item)
-                        }
+                    ForEach(flatItems, id: \.persistentModelID) { item in
+                        card(item)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
                 // 上下留白：悬停放大和卡片投影不被滚动区裁掉（投影朝下，底部多留一些）
                 .padding(.top, 10)
-                .padding(.bottom, 16)
+                .padding(.bottom, 18)
                 .background(VerticalWheelToHorizontal())
                 .background(
                     ShelfDragSource(
@@ -125,43 +126,6 @@ final class CardFrameStore {
     /// 卡片和整条列表的位置，SwiftUI `.global` 坐标（窗口内，原点左上）
     var cards: [PersistentIdentifier: CGRect] = [:]
     var strip: CGRect = .zero
-}
-
-/// 组之间的分隔：竖排标签 + 一条细线。中日韩文字逐字竖排，其他语言整体转 90°。
-private struct ShelfGroupLabel: View {
-    let text: String
-
-    private var isCJK: Bool {
-        text.unicodeScalars.allSatisfy { scalar in
-            (0x3040...0x30FF).contains(scalar.value)      // 日文假名
-                || (0x4E00...0x9FFF).contains(scalar.value)  // 中日韩汉字
-                || (0xAC00...0xD7AF).contains(scalar.value)  // 韩文
-        }
-    }
-
-    var body: some View {
-        VStack(spacing: 6) {
-            if isCJK {
-                VStack(spacing: 1) {
-                    ForEach(Array(text.enumerated()), id: \.offset) { _, character in
-                        Text(String(character))
-                    }
-                }
-            } else {
-                Text(text)
-                    .fixedSize()
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: 14, height: 70)
-            }
-            Rectangle()
-                .fill(Color.primary.opacity(0.1))
-                .frame(width: 0.5)
-        }
-        .font(.system(size: 10.5, weight: .medium, design: .default))
-        .foregroundStyle(.tertiary)
-        .frame(width: 14, height: ShelfCardMetrics.height)
-        .padding(.top, 4)
-    }
 }
 
 /// 鼠标滚轮只有竖向，横向列表翻不动：把竖向滚动量换成横向。触控板竖着扫也一并换。

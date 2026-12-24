@@ -4,21 +4,21 @@ import AppKit
 /// 贴边条卡片的尺寸规则。所有卡片统一宽高：顶部彩色标题带 + 下方内容区，
 /// 一排卡片像一叠整齐的索引卡，扫一眼靠标题带颜色和右上角 App 图标就能认出来源。
 enum ShelfCardMetrics {
-    static let width: CGFloat = 172
-    static let height: CGFloat = 176
-    /// 顶部彩色标题带：类型名 + 时间，右上角压着来源 App 图标
-    static let headerHeight: CGFloat = 38
+    static let width: CGFloat = 236
+    static let height: CGFloat = 228
+    /// 顶部彩色标题带：类型名 + 时间，右侧完整嵌入来源 App 图标
+    static let headerHeight: CGFloat = 50
     static let bodyHeight: CGFloat = height - headerHeight
     /// 内容区底部两行说明（标题 + 副标题）的高度
-    static let captionHeight: CGFloat = 40
+    static let captionHeight: CGFloat = 48
     /// 内容区底部单行居中说明（字数、尺寸、语言）的高度
-    static let noteHeight: CGFloat = 22
+    static let noteHeight: CGFloat = 28
     /// 带两行说明的卡片，上方预览区的高度
     static let previewHeight: CGFloat = bodyHeight - captionHeight
-    static let spacing: CGFloat = 12
-    static let cornerRadius: CGFloat = 14
-    /// 右上角来源 App 图标的边长：比标题带略高，上、右两边被卡片圆角裁掉一点，更有层次
-    static let appIconSize: CGFloat = 48
+    static let spacing: CGFloat = 14
+    static let cornerRadius: CGFloat = 16
+    /// 标题带右侧来源 App 图标的边长：完整嵌于标题带内，避免裁切残缺
+    static let appIconSize: CGFloat = 42
 
     static func isMultiFile(_ item: ClipItem) -> Bool {
         item.contentType.isFileBased && item.content.contains("\n")
@@ -29,8 +29,8 @@ enum ShelfCardText {
     /// 卡片最多显示这么多字，再多也会被裁掉，不必交给排版
     static let previewLimit = 400
     /// 所有文字卡统一正文尺寸与行距，避免长短文本字号跳变造成视觉杂乱
-    static let fontSize: CGFloat = 12
-    static let lineSpacing: CGFloat = 2.5
+    static let fontSize: CGFloat = 13
+    static let lineSpacing: CGFloat = 3
 
     static func preview(of item: ClipItem) -> String {
         String(item.content.prefix(previewLimit)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -87,17 +87,16 @@ struct ShelfCardView: View {
         }
         .frame(width: width, height: ShelfCardMetrics.height)
         .background(surfaceFill)
-        .overlay(alignment: .topTrailing) { appIconBadge }
         .clipShape(cardShape)
         .overlay(rim)
         .overlay(focusRing)
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .bottomTrailing) {
             if let pickOrder { pickBadge(pickOrder) }
         }
         // 整张卡片合成后再投影，避免内部每层各自出影子
         .compositingGroup()
-        .shadow(color: shadowColor, radius: elevated ? 12 : 5, y: elevated ? 6 : 2)
-        .scaleEffect(isHovered ? 1.02 : 1)
+        .shadow(color: shadowColor, radius: elevated ? 14 : 7, y: elevated ? 7 : 3)
+        .scaleEffect(isHovered ? 1.018 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: isHovered)
         .animation(.easeOut(duration: 0.16), value: isFocused)
         .contentShape(cardShape)
@@ -107,62 +106,59 @@ struct ShelfCardView: View {
 
     // MARK: - 标题带
 
-    /// 彩色标题带：左边类型名 + 时间（按住 ⌘ 时换成 ⌘1–9），右边给 App 图标留位
+    /// 彩色标题带：左边类型名 + 时间（按住 ⌘ 时换成 ⌘1–9），右侧完整嵌入来源 App 图标
     private var header: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
                     Text(kind.name)
-                        .font(.system(size: 13, weight: .semibold, design: .default))
+                        .font(.system(size: 14.5, weight: .semibold, design: .default))
                     if item.isPinned {
                         Image(systemName: "pin.fill")
-                            .font(.system(size: 8.5, weight: .bold))
+                            .font(.system(size: 9.5, weight: .bold))
                     }
                 }
                 if let shortcutNumber {
                     Text("⌘\(shortcutNumber)")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .padding(.horizontal, 5)
-                        .frame(height: 15)
-                        .background(Color.black.opacity(0.28), in: Capsule())
+                        .padding(.horizontal, 6)
+                        .frame(height: 16)
+                        .background(Color.black.opacity(0.24), in: Capsule())
                 } else {
                     Text(formatTimeAgo(item.lastUsedAt))
-                        .font(.system(size: 10.5, weight: .medium, design: .default))
+                        .font(.system(size: 11.5, weight: .regular, design: .default))
                         .monospacedDigit()
-                        .opacity(0.9)
+                        .opacity(0.88)
                 }
             }
             .lineLimit(1)
             .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.2), radius: 0.75, y: 0.5)
-            Spacer(minLength: ShelfCardMetrics.appIconSize - 2)
+            Spacer(minLength: 4)
+            appIconBadge
         }
-        .padding(.leading, 11)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
         .frame(width: width, height: ShelfCardMetrics.headerHeight)
         .background(headerFill)
     }
 
-    /// 标题带底色：保留鲜明主色饱和度，顶部轻高光 + 底部微压深，避免大面积白雾冲淡颜色
+    /// 标题带底色：纯粹饱满的高饱和亮色 + 顶部极轻柔光，去掉硬黑边与压暗渐变，呈现明快通透质感
     private var headerFill: some View {
         ZStack {
             accent
             LinearGradient(
                 stops: [
-                    .init(color: Color.white.opacity(isDark ? 0.12 : 0.14), location: 0),
-                    .init(color: .clear, location: 0.48),
-                    .init(color: Color.black.opacity(isDark ? 0.22 : 0.12), location: 1),
+                    .init(color: Color.white.opacity(isDark ? 0.08 : 0.11), location: 0),
+                    .init(color: .clear, location: 0.55),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
         }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.black.opacity(0.12)).frame(height: 0.5)
-        }
     }
 
-    /// 右上角的来源 App 图标：比标题带略大，被卡片圆角裁掉一角
+    /// 标题带右侧的来源 App 图标：完整展示并带轻微投影，视觉重心稳固
     @ViewBuilder
     private var appIconBadge: some View {
         if let icon = sourceIcon {
@@ -170,8 +166,7 @@ struct ShelfCardView: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: ShelfCardMetrics.appIconSize, height: ShelfCardMetrics.appIconSize)
-                .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
-                .offset(x: 7, y: -5)
+                .shadow(color: .black.opacity(0.16), radius: 3, y: 1.5)
                 .allowsHitTesting(false)
         }
     }
@@ -208,8 +203,8 @@ struct ShelfCardView: View {
                 .lineSpacing(ShelfCardText.lineSpacing)
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 11)
-                .padding(.top, 10)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
                 .mask(bottomFade)
             footnote(info)
         }
@@ -238,9 +233,9 @@ struct ShelfCardView: View {
             AsyncPreviewImageView(
                 data: item.imageData,
                 cacheKey: item.itemID,
-                maxPixelSize: 360,
+                maxPixelSize: 480,
                 cornerRadius: 0,
-                thumbnailSize: 360,
+                thumbnailSize: 480,
                 fallbackFileURL: item.imageData == nil ? item.sourceImageFileURL : nil,
                 contentMode: .fill
             )
@@ -248,19 +243,18 @@ struct ShelfCardView: View {
             .clipped()
             if let info {
                 Text(info)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .frame(height: 18)
+                    .padding(.horizontal, 9)
+                    .frame(height: 21)
                     .background {
-                        Capsule()
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(.ultraThinMaterial)
-                            .overlay(Capsule().fill(Color.black.opacity(0.22)))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.32)))
                     }
                     .environment(\.colorScheme, .dark)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 10)
             }
         }
         .frame(width: width, height: ShelfCardMetrics.bodyHeight)
@@ -272,16 +266,16 @@ struct ShelfCardView: View {
     private var codeFace: some View {
         VStack(spacing: 0) {
             Text(highlightedCode ?? AttributedString(codeSnippet))
-                .font(.system(size: 10.5, weight: .regular, design: .monospaced))
-                .lineSpacing(2)
+                .font(.system(size: 11.5, weight: .regular, design: .monospaced))
+                .lineSpacing(2.5)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 11)
-                .padding(.top, 10)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
                 .clipped()
                 .mask(bottomFade)
-                .background(isDark ? Color.black.opacity(0.22) : Color.primary.opacity(0.035))
+                .background(isDark ? Color.black.opacity(0.22) : Color.primary.opacity(0.03))
             footnote(info)
         }
         .task(id: "\(item.itemID)-\(isDark)") { await highlightCode() }
@@ -314,13 +308,13 @@ struct ShelfCardView: View {
                 if paths.count > 1 {
                     ZStack {
                         ForEach(Array(paths.prefix(3).enumerated()), id: \.offset) { index, path in
-                            fileIcon(path, size: 46)
+                            fileIcon(path, size: 56)
                                 .rotationEffect(.degrees(Double(index - 1) * 10))
-                                .offset(x: CGFloat(index - 1) * 16)
+                                .offset(x: CGFloat(index - 1) * 20)
                         }
                     }
                 } else {
-                    fileIcon(paths.first ?? "", size: 56)
+                    fileIcon(paths.first ?? "", size: 68)
                 }
             }
             .shadow(color: .black.opacity(0.12), radius: 3, y: 2)
@@ -350,7 +344,7 @@ struct ShelfCardView: View {
     /// 单行居中的小字说明（字数、尺寸、语言）
     private func footnote(_ text: String?) -> some View {
         Text(text ?? " ")
-            .font(.system(size: 10.5, weight: .medium, design: .default))
+            .font(.system(size: 11, weight: .medium, design: .default))
             .monospacedDigit()
             .foregroundStyle(.tertiary)
             .lineLimit(1)
@@ -360,23 +354,23 @@ struct ShelfCardView: View {
 
     /// 两行说明：粗体标题 + 灰色副标题，左对齐，顶部一条细分隔线
     private func caption(_ title: String, _ subtitle: String?, monospaced: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2.5) {
             Text(title)
-                .font(.system(size: 11.5, weight: .semibold, design: monospaced ? .monospaced : .default))
+                .font(.system(size: 13, weight: .semibold, design: monospaced ? .monospaced : .default))
                 .foregroundStyle(.primary)
             if let subtitle {
                 Text(subtitle)
-                    .font(.system(size: 10.5, weight: .regular, design: monospaced ? .monospaced : .default))
+                    .font(.system(size: 11.5, weight: .regular, design: monospaced ? .monospaced : .default))
                     .foregroundStyle(.secondary)
             }
         }
         .lineLimit(1)
         .truncationMode(.tail)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 14)
         .frame(height: ShelfCardMetrics.captionHeight)
         .overlay(alignment: .top) {
-            Rectangle().fill(Color.primary.opacity(0.07)).frame(height: 0.5)
+            Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 0.5)
         }
     }
 
@@ -417,45 +411,40 @@ struct ShelfCardView: View {
 
     // MARK: - 描边、焦点、投影
 
-    /// 卡片底色：浅色近乎纯白，深色是略透的深灰，叠在玻璃面板上依然清晰
+    /// 卡片底色：浅色为干净纯白，深色为细腻深灰，在通透毛玻璃上呈现鲜明浮起层次
     private var surfaceFill: Color {
-        isDark ? Color(white: 0.17).opacity(0.94) : Color.white.opacity(isHovered ? 1 : 0.97)
+        isDark ? Color(white: 0.16).opacity(0.96) : Color.white
     }
 
-    /// 外沿一圈细光边：上亮下暗，模拟玻璃边缘的折射高光
+    /// 外沿一圈极淡轮廓线：轻柔勾勒卡片边界，不抢焦点框风头
     private var rim: some View {
         cardShape.strokeBorder(
             LinearGradient(
                 colors: [
-                    Color.white.opacity(isDark ? 0.22 : 0.6),
-                    Color.black.opacity(isDark ? 0.3 : 0.1),
+                    Color.white.opacity(isDark ? 0.16 : 0.7),
+                    Color.black.opacity(isDark ? 0.25 : 0.06),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             ),
-            lineWidth: 0.75
+            lineWidth: 0.5
         )
     }
 
-    /// 焦点卡片：外圈强调色粗描边 + 内圈白线；多选中的卡片只有细描边
+    /// 焦点卡片：干脆利落的强调色外描边；多选中的卡片使用较细描边区分
     @ViewBuilder
     private var focusRing: some View {
         if isFocused {
-            ZStack {
-                cardShape.strokeBorder(Color.accentColor, lineWidth: 3)
-                RoundedRectangle(cornerRadius: radius - 3, style: .continuous)
-                    .strokeBorder(Color.white.opacity(isDark ? 0.5 : 0.9), lineWidth: 1)
-                    .padding(3)
-            }
+            cardShape.strokeBorder(Color.accentColor, lineWidth: 3)
         } else if isPicked {
-            cardShape.strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 2)
+            cardShape.strokeBorder(Color.accentColor.opacity(0.75), lineWidth: 2)
         }
     }
 
     private var shadowColor: Color {
-        if isFocused { return Color.accentColor.opacity(isDark ? 0.45 : 0.3) }
-        if isDark { return Color.black.opacity(isHovered ? 0.5 : 0.3) }
-        return Color.black.opacity(isHovered ? 0.18 : 0.08)
+        if isFocused { return Color.accentColor.opacity(isDark ? 0.38 : 0.22) }
+        if isDark { return Color.black.opacity(isHovered ? 0.48 : 0.28) }
+        return Color.black.opacity(isHovered ? 0.14 : 0.08)
     }
 
     private func pickBadge(_ order: Int) -> some View {
@@ -463,38 +452,38 @@ struct ShelfCardView: View {
             .font(.system(size: 11, weight: .bold, design: .rounded))
             .monospacedDigit()
             .foregroundStyle(.white)
-            .frame(minWidth: 20, minHeight: 20)
+            .frame(minWidth: 22, minHeight: 22)
             .background(Color.accentColor, in: Circle())
             .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
             .shadow(color: Color.accentColor.opacity(0.45), radius: 3, y: 1)
-            .padding(6)
+            .padding(8)
     }
 
     // MARK: - 小部件
 
     private var bottomFade: LinearGradient {
-        LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+        LinearGradient(stops: [.init(color: .black, location: 0.74), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
     }
 
-    /// 链接预览区中间的网站图标：白色圆角底板托着，像一枚 App 图标
+    /// 链接预览区中间的网站图标：白色圆角底板托着，像一枚精致 App 图标
     private var faviconTile: some View {
-        RoundedRectangle(cornerRadius: 11, style: .continuous)
+        RoundedRectangle(cornerRadius: 13, style: .continuous)
             .fill(isDark ? Color.white.opacity(0.12) : Color.white)
-            .frame(width: 46, height: 46)
+            .frame(width: 56, height: 56)
             .overlay {
                 if let data = item.faviconData, let image = ImageCache.shared.favicon(for: data, key: item.content) {
                     Image(nsImage: image)
                         .resizable()
                         .interpolation(.high)
-                        .frame(width: 26, height: 26)
-                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .frame(width: 32, height: 32)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 } else {
                     Image(systemName: "globe")
-                        .font(.system(size: 20, weight: .medium))
+                        .font(.system(size: 24, weight: .medium))
                         .foregroundStyle(accent)
                 }
             }
-            .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+            .shadow(color: .black.opacity(0.12), radius: 7, y: 3)
     }
 
     private var linkHost: String {
@@ -618,15 +607,15 @@ enum ShelfCardAccent {
         return vivid(average)
     }
 
-    /// 把主色收拢到高饱和、饱满通透的区间，确保标题带鲜艳且白字清晰
+    /// 把主色收拢到明亮鲜活、通透饱满的区间，确保标题带色彩明快且白字清晰
     static func vivid(_ color: NSColor) -> NSColor {
         let rgb = color.usingColorSpace(.deviceRGB) ?? color
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
         rgb.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
         return NSColor(
             deviceHue: hue,
-            saturation: min(max(saturation, 0.80), 0.98),
-            brightness: min(max(brightness, 0.78), 0.88),
+            saturation: min(max(saturation, 0.82), 0.96),
+            brightness: min(max(brightness, 0.84), 0.94),
             alpha: 1
         )
     }
@@ -694,19 +683,19 @@ struct ShelfCardKind {
 }
 
 extension ShelfCardKind.Tone {
-    /// 标题带兜底用的类型色：采用更饱满的高对比色阶，避免白字压底时发淡
+    /// 标题带兜底用的类型色：采用明快纯粹的系统高亮色阶，保证白字压底时既鲜艳又通透
     var base: Color {
         switch self {
-        case .amber: Color(hex: 0xEA8C00)
-        case .pink: Color(hex: 0xE11D74)
-        case .blue: Color(hex: 0x2563EB)
-        case .violet: Color(hex: 0x7C3AED)
-        case .teal: Color(hex: 0x0D9488)
-        case .slate: Color(hex: 0x475569)
-        case .orange: Color(hex: 0xEA580C)
-        case .red: Color(hex: 0xDC2626)
-        case .emerald: Color(hex: 0x059669)
-        case .gray: Color(hex: 0x4B5563)
+        case .amber: Color(hex: 0xF2B100)
+        case .pink: Color(hex: 0xFF334B)
+        case .blue: Color(hex: 0x0088FF)
+        case .violet: Color(hex: 0x8B5CF6)
+        case .teal: Color(hex: 0x10B981)
+        case .slate: Color(hex: 0x526075)
+        case .orange: Color(hex: 0xFF7A00)
+        case .red: Color(hex: 0xFF2D55)
+        case .emerald: Color(hex: 0x26C947)
+        case .gray: Color(hex: 0x5C6470)
         }
     }
 }
