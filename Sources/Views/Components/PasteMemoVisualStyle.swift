@@ -48,6 +48,118 @@ final class ClipTypeColorStore {
     }
 }
 
+/// 贴边条卡片标题带的着色模式
+enum ShelfHeaderColorMode: String, CaseIterable {
+    /// 优先跟随来源 App 图标颜色（手动配置 App 色 → 图标自动取色 → 类型色兜底）
+    case appIcon = "appIcon"
+    /// 始终使用「内容类型颜色」配置
+    case contentType = "contentType"
+
+    var l10nKey: String {
+        switch self {
+        case .appIcon: "settings.shelfColors.mode.appIcon"
+        case .contentType: "settings.shelfColors.mode.contentType"
+        }
+    }
+}
+
+/// 贴边条中单个来源 App 的自定义标题带颜色条目
+struct ShelfAppColorEntry: Codable, Equatable, Identifiable {
+    var id: String { bundleID }
+    let bundleID: String
+    var name: String
+    var hex: String
+}
+
+/// 管理贴边条卡片标题带的着色模式及按 App Bundle ID 指定的自定义颜色。
+@MainActor
+@Observable
+final class ShelfAppColorStore {
+    static let shared = ShelfAppColorStore()
+    static let modeStorageKey = "shelfHeaderColorMode"
+    static let overridesStorageKey = "shelfAppColorOverrides"
+
+    private let defaults: UserDefaults
+
+    /// 当前贴边条标题带着色模式
+    var mode: ShelfHeaderColorMode {
+        didSet {
+            guard mode != oldValue else { return }
+            defaults.set(mode.rawValue, forKey: Self.modeStorageKey)
+        }
+    }
+
+    /// 已配置的 App 自定义颜色列表（按添加顺序持久化）
+    private(set) var entries: [ShelfAppColorEntry]
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let rawMode = defaults.string(forKey: Self.modeStorageKey)
+        self.mode = ShelfHeaderColorMode(rawValue: rawMode ?? "") ?? .appIcon
+        self.entries = Self.loadEntries(from: defaults)
+    }
+
+    func hex(forBundleID bundleID: String?) -> String? {
+        guard let bundleID, !bundleID.isEmpty else { return nil }
+        return entries.first { $0.bundleID == bundleID }?.hex
+    }
+
+    func color(forBundleID bundleID: String?) -> Color? {
+        guard let hex = hex(forBundleID: bundleID) else { return nil }
+        return Color.pasteMemo(hex: hex)
+    }
+
+    func hasOverride(bundleID: String) -> Bool {
+        entries.contains { $0.bundleID == bundleID }
+    }
+
+    func setColor(_ color: Color, forBundleID bundleID: String, appName: String) {
+        guard let hex = color.pasteMemoHex else { return }
+        setHex(hex, forBundleID: bundleID, appName: appName)
+    }
+
+    func setHex(_ hex: String, forBundleID bundleID: String, appName: String) {
+        let trimmedID = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedID.isEmpty, let normalized = ClipTypeColorStore.normalizedHex(hex) else { return }
+        let trimmedName = appName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = trimmedName.isEmpty ? trimmedID : trimmedName
+        if let index = entries.firstIndex(where: { $0.bundleID == trimmedID }) {
+            entries[index].hex = normalized
+            entries[index].name = resolvedName
+        } else {
+            entries.append(ShelfAppColorEntry(bundleID: trimmedID, name: resolvedName, hex: normalized))
+        }
+        persistEntries()
+    }
+
+    func removeOverride(forBundleID bundleID: String) {
+        entries.removeAll { $0.bundleID == bundleID }
+        persistEntries()
+    }
+
+    func resetAppOverrides() {
+        entries.removeAll()
+        defaults.removeObject(forKey: Self.overridesStorageKey)
+    }
+
+    private func persistEntries() {
+        guard let data = try? JSONEncoder().encode(entries) else { return }
+        defaults.set(data, forKey: Self.overridesStorageKey)
+    }
+
+    private static func loadEntries(from defaults: UserDefaults) -> [ShelfAppColorEntry] {
+        guard let data = defaults.data(forKey: overridesStorageKey),
+              let decoded = try? JSONDecoder().decode([ShelfAppColorEntry].self, from: data) else {
+            return []
+        }
+        return decoded.compactMap { entry in
+            guard !entry.bundleID.isEmpty,
+                  let normalized = ClipTypeColorStore.normalizedHex(entry.hex) else { return nil }
+            return ShelfAppColorEntry(bundleID: entry.bundleID, name: entry.name, hex: normalized)
+        }
+    }
+}
+
 /// 统一视觉设计规范，保持窗口与浮层的中性质感，语义色仅用于选中、分类标记与状态提示。
 enum PasteMemoVisualStyle {
     static let ai = Color(nsColor: .systemPurple)

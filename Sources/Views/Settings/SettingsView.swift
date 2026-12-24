@@ -462,6 +462,8 @@ struct AppearancePane: View {
     @AppStorage("menuBarIconStyle") private var menuBarIconStyle = "outline"
     @AppStorage(MenuBarLeftClickAction.storageKey) private var menuBarLeftClickActionRaw = MenuBarLeftClickAction.menu.rawValue
     @State private var typeColors = ClipTypeColorStore.shared
+    @State private var shelfAppColors = ShelfAppColorStore.shared
+    @State private var isShowingShelfAppPicker = false
 
     var body: some View {
         Form {
@@ -503,6 +505,67 @@ struct AppearancePane: View {
             }
 
             Section {
+                Picker(
+                    L10n.tr("settings.shelfColors.mode"),
+                    selection: Binding(
+                        get: { shelfAppColors.mode },
+                        set: { shelfAppColors.mode = $0 }
+                    )
+                ) {
+                    ForEach(ShelfHeaderColorMode.allCases, id: \.rawValue) { mode in
+                        Text(L10n.tr(mode.l10nKey)).tag(mode)
+                    }
+                }
+
+                if shelfAppColors.mode == .appIcon {
+                    if shelfAppColors.entries.isEmpty {
+                        Text(L10n.tr("settings.shelfColors.apps.empty"))
+                            .foregroundStyle(.tertiary)
+                            .font(.callout)
+                    } else {
+                        ForEach(shelfAppColors.entries) { entry in
+                            shelfAppColorRow(entry)
+                        }
+                    }
+
+                    HStack {
+                        Button(L10n.tr("settings.shelfColors.apps.add")) {
+                            isShowingShelfAppPicker = true
+                        }
+                        .pointerCursor()
+                        .sheet(isPresented: $isShowingShelfAppPicker) {
+                            AppPickerSheet(
+                                title: L10n.tr("settings.shelfColors.apps.selectApp"),
+                                isExcluded: { shelfAppColors.hasOverride(bundleID: $0) },
+                                isPresented: $isShowingShelfAppPicker
+                            ) { apps in
+                                for app in apps {
+                                    let icon = Self.appIcon(forBundleID: app.bundleID)
+                                    let hex = ShelfCardAccent.suggestedHex(for: icon)
+                                    shelfAppColors.setHex(hex, forBundleID: app.bundleID, appName: app.name)
+                                }
+                            }
+                        }
+
+                        Spacer()
+
+                        if !shelfAppColors.entries.isEmpty {
+                            Button {
+                                shelfAppColors.resetAppOverrides()
+                            } label: {
+                                Label(L10n.tr("settings.shelfColors.apps.reset"), systemImage: "arrow.counterclockwise")
+                            }
+                            .pointerCursor()
+                        }
+                    }
+                }
+            } header: {
+                Text(L10n.tr("settings.shelfColors"))
+            } footer: {
+                Text(L10n.tr("settings.shelfColors.help"))
+            }
+
+            Section {
                 ForEach(ClipContentType.colorConfigurableCases, id: \.rawValue) { type in
                     HStack(spacing: 10) {
                         Image(systemName: type.icon)
@@ -541,6 +604,54 @@ struct AppearancePane: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// 单个 App 的贴边条标题带自定义颜色配置行：图标、名称、色值、取色器与恢复自动取色按钮
+    private func shelfAppColorRow(_ entry: ShelfAppColorEntry) -> some View {
+        let currentColor = Color.pasteMemo(hex: entry.hex) ?? Color.accentColor
+        return HStack(spacing: 10) {
+            Image(nsImage: Self.appIcon(forBundleID: entry.bundleID))
+                .resizable()
+                .frame(width: 22, height: 22)
+            Text(entry.name)
+                .lineLimit(1)
+            Spacer()
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(currentColor)
+                .frame(width: 18, height: 12)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                )
+            Text(entry.hex)
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(.secondary)
+            ColorPicker(
+                entry.name,
+                selection: Binding(
+                    get: { currentColor },
+                    set: { shelfAppColors.setColor($0, forBundleID: entry.bundleID, appName: entry.name) }
+                ),
+                supportsOpacity: false
+            )
+            .labelsHidden()
+            Button {
+                shelfAppColors.removeOverride(forBundleID: entry.bundleID)
+            } label: {
+                Image(systemName: "trash")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .pointerCursor()
+            .help(L10n.tr("settings.shelfColors.apps.remove"))
+        }
+    }
+
+    private static func appIcon(forBundleID bundleID: String) -> NSImage {
+        if let path = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path {
+            return NSWorkspace.shared.icon(forFile: path)
+        }
+        return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
     }
 }
 

@@ -50,6 +50,8 @@ struct ShelfCardView: View {
     let shortcutNumber: Int?
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var typeColors = ClipTypeColorStore.shared
+    @State private var appColors = ShelfAppColorStore.shared
     @State private var isHovered = false
     @State private var highlightedCode: AttributedString?
     @State private var characterCount: Int?
@@ -65,12 +67,30 @@ struct ShelfCardView: View {
         appIcon(forBundleID: item.sourceAppBundleID, name: item.sourceApp)
     }
 
-    /// 标题带颜色：取来源 App 图标的主色，图标偏灰取不出颜色（或敏感条目）时退回类型色
+    /// 卡片参与「内容类型颜色」查表时的归一化类型
+    private var resolvedColorType: ClipContentType {
+        if ShelfCardMetrics.isMultiFile(item) { return .file }
+        if item.contentType == .mixed, item.imageData != nil { return .image }
+        return item.contentType
+    }
+
+    /// 标题带颜色解析优先级：
+    /// 1. 敏感条目固定使用安全橙色，避免暴露来源 App
+    /// 2. 「优先跟随 App 图标」模式：手动配置的 App 颜色 → 图标自动提取主色 → 内容类型颜色
+    /// 3. 「仅按内容类型」模式：直接使用外观设置中的内容类型颜色
     private var accent: Color {
-        if !item.isSensitive, let color = ShelfCardAccent.color(of: sourceIcon, cacheKey: sourceIconKey) {
-            return Color(nsColor: color)
+        if item.isSensitive {
+            return PasteMemoVisualStyle.sensitive
         }
-        return kind.tone.base
+        if appColors.mode == .appIcon {
+            if let overrideColor = appColors.color(forBundleID: item.sourceAppBundleID) {
+                return overrideColor
+            }
+            if let extracted = ShelfCardAccent.color(of: sourceIcon, cacheKey: sourceIconKey) {
+                return Color(nsColor: extracted)
+            }
+        }
+        return typeColors.color(for: resolvedColorType)
     }
 
     private var sourceIconKey: String {
@@ -547,11 +567,13 @@ struct ShelfCardView: View {
 // MARK: - 标题带主色
 
 /// 从来源 App 图标里取主色给标题带用：Safari 蓝、地图绿、备忘录黄……
-/// 每个 App 只算一次并缓存；图标偏灰（终端、系统设置这类）取不出鲜明颜色时返回 nil，由调用方退回类型色。
+/// 每个 App 只算一次并缓存；图标基本为黑白灰时返回 nil，由调用方退回外观设置中的内容类型色。
 @MainActor
 enum ShelfCardAccent {
     private static var cache: [String: NSColor] = [:]
     private static var misses: Set<String> = []
+    /// sRGB 感知亮度安全上限：让亮黄/亮绿保持明快金黄与翠绿感（避免发暗偏橄榄色），同时兼顾白色文字可读性
+    static let maxPerceivedLuminance: CGFloat = 0.70
 
     static func color(of icon: NSImage?, cacheKey: String) -> NSColor? {
         if let cached = cache[cacheKey] { return cached }
@@ -564,10 +586,22 @@ enum ShelfCardAccent {
         return color
     }
 
-    /// 把图标缩到 24×24，按色相分 12 桶、以「饱和度 × 亮度」加权投票，取票数最多那桶的平均色。
-    /// 有色像素在不透明像素里占比太低，说明图标基本是灰的，返回 nil。
+    /// 供外观设置页在添加 App 时预填默认颜色：优先取图标自动提取主色，取不到则给默认蓝
+    static func suggestedHex(for icon: NSImage?) -> String {
+        if let icon, let color = dominantColor(of: icon), let hex = Color(nsColor: color).pasteMemoHex {
+            return hex
+        }
+        return "#0A84FF"
+    }
+
+    /// 图标主色提取算法（sRGB 统一空间）：
+    /// 1. 缩到 32×32 并跳过最外圈 2px 抗锯齿/投影边，叠加温和中心权重；
+    /// 2. 放宽深色品牌色亮度阈值（>0.18），面积优先 + 适度饱和度加权，避免小角标反客为主；
+    /// 3. 按 24 色相桶做 3 桶环形邻域合并（含 0/1 环绕），彻底解决正红在边界被劈成两半；
+    /// 4. 对白底图标友好：只要有效彩色像素占不透明像素 >= 4% 即可提取，纯黑白灰仍返回 nil；
+    /// 5. 使用圆周向量求色相均值并按感知亮度约束，兼顾色准与白字可读性。
     static func dominantColor(of image: NSImage) -> NSColor? {
-        let side = 24
+        let side = 32
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: side,
@@ -576,68 +610,162 @@ enum ShelfCardAccent {
             samplesPerPixel: 4,
             hasAlpha: true,
             isPlanar: false,
-            colorSpaceName: .deviceRGB,
+            colorSpaceName: .calibratedRGB,
             bytesPerRow: 0,
             bitsPerPixel: 0
         ), let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
 
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
+        context.imageInterpolation = .high
         image.draw(in: NSRect(x: 0, y: 0, width: side, height: side), from: .zero, operation: .copy, fraction: 1)
         NSGraphicsContext.restoreGraphicsState()
 
-        var buckets = [HueBucket](repeating: HueBucket(), count: 12)
+        let bucketCount = 24
+        var buckets = [HueBucket](repeating: HueBucket(), count: bucketCount)
+        let margin = 2
+        let center = CGFloat(side) / 2
+        let halfSpan = max(1, center - CGFloat(margin))
         var opaqueCount: CGFloat = 0
-        for y in 0..<side {
-            for x in 0..<side {
-                guard let pixel = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+        var chromaticCount: CGFloat = 0
+        var totalChromaticWeight: CGFloat = 0
+
+        for y in margin..<(side - margin) {
+            for x in margin..<(side - margin) {
+                guard let pixel = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
                       pixel.alphaComponent > 0.6 else { continue }
                 opaqueCount += 1
                 var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
                 pixel.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
-                // 灰、白、黑像素不参与投票
-                guard saturation > 0.28, brightness > 0.3 else { continue }
-                buckets[min(Int(hue * 12), 11)].add(pixel, weight: saturation * brightness)
+                // 过滤纯白、灰、纯黑像素，但保留深蓝/深紫/深绿等有明确色相的深色品牌色
+                guard saturation > 0.22, brightness > 0.18 else { continue }
+                chromaticCount += 1
+
+                let dx = (CGFloat(x) + 0.5 - center) / halfSpan
+                let dy = (CGFloat(y) + 0.5 - center) / halfSpan
+                let dist = min(1, hypot(dx, dy))
+                let spatialWeight = 1.35 - 0.35 * dist
+                // 面积占主导、饱和度适度加权，避免边角极小高饱和徽章压过主体大面积底色
+                let weight = (0.45 + 0.55 * saturation) * spatialWeight
+                totalChromaticWeight += weight
+
+                let normalizedHue = hue >= 1 ? 0 : max(0, hue)
+                let index = min(Int(normalizedHue * CGFloat(bucketCount)), bucketCount - 1)
+                buckets[index].add(hue: normalizedHue, saturation: saturation, brightness: brightness, weight: weight)
             }
         }
+
+        // 白底彩色图标（如照片、邮件、日历）彩色面积偏小，>=4% 有效彩色即可识别；纯灰/黑白图标仍退回类型色
         guard opaqueCount > 0,
-              let best = buckets.max(by: { $0.weight < $1.weight }),
-              best.weight / opaqueCount > 0.1,
-              let average = best.average else { return nil }
+              chromaticCount / opaqueCount >= 0.04,
+              totalChromaticWeight > 0 else { return nil }
+
+        // 环形 3 桶邻域滑窗找最优色相簇（含 0 与 bucketCount-1 环绕，防止正红被劈成两半）
+        var bestIndex = 0
+        var bestScore: CGFloat = 0
+        for i in 0..<bucketCount {
+            let prev = (i + bucketCount - 1) % bucketCount
+            let next = (i + 1) % bucketCount
+            let score = buckets[i].weight + (buckets[prev].weight + buckets[next].weight) * 0.75
+            if score > bestScore {
+                bestScore = score
+                bestIndex = i
+            }
+        }
+
+        let prev = (bestIndex + bucketCount - 1) % bucketCount
+        let next = (bestIndex + 1) % bucketCount
+        var cluster = HueBucket()
+        cluster.merge(buckets[prev])
+        cluster.merge(buckets[bestIndex])
+        cluster.merge(buckets[next])
+
+        guard cluster.weight / totalChromaticWeight >= 0.12,
+              let average = cluster.averageColor else { return nil }
         return vivid(average)
     }
 
-    /// 把主色收拢到明亮鲜活、通透饱满的区间，确保标题带色彩明快且白字清晰
+    /// 把主色收拢到明亮鲜活且保证白色文字清晰可读的区间：
+    /// 先统一饱和度与明度，再按 sRGB 感知亮度（Rec.709）对亮黄、浅绿、青色温和压稳。
     static func vivid(_ color: NSColor) -> NSColor {
-        let rgb = color.usingColorSpace(.deviceRGB) ?? color
+        let rgb = color.usingColorSpace(.sRGB) ?? color
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
         rgb.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
-        return NSColor(
-            deviceHue: hue,
-            saturation: min(max(saturation, 0.82), 0.96),
-            brightness: min(max(brightness, 0.84), 0.94),
-            alpha: 1
-        )
+
+        var tunedSaturation = min(max(saturation, 0.78), 0.95)
+        var tunedBrightness = min(max(brightness, 0.76), 0.92)
+        var candidate = NSColor(srgbHue: hue, saturation: tunedSaturation, brightness: tunedBrightness, alpha: 1)
+
+        let luminance = perceivedLuminance(of: candidate)
+        if luminance > maxPerceivedLuminance {
+            // 仅对高感知亮度色相（如黄/青/荧光绿）按比例温和压暗并微提饱和度，避免发脏同时保证白字清晰
+            let factor = maxPerceivedLuminance / luminance
+            tunedBrightness = max(0.56, tunedBrightness * factor)
+            tunedSaturation = min(0.98, tunedSaturation + 0.04)
+            candidate = NSColor(srgbHue: hue, saturation: tunedSaturation, brightness: tunedBrightness, alpha: 1)
+        }
+        return candidate
     }
 
-    /// 一个色相桶：累计权重和加权后的 RGB
+    /// 计算 sRGB 感知亮度（Rec.709 加权），用于校验白色标题文字的背景对比度
+    static func perceivedLuminance(of color: NSColor) -> CGFloat {
+        let rgb = color.usingColorSpace(.sRGB) ?? color
+        return 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
+    }
+
+    /// 一个色相桶：用圆周角向量累加色相，彻底避免跨越 0/1 边界求均值时颜色发灰偏移
     private struct HueBucket {
         var weight: CGFloat = 0
-        var red: CGFloat = 0
-        var green: CGFloat = 0
-        var blue: CGFloat = 0
+        var cosSum: CGFloat = 0
+        var sinSum: CGFloat = 0
+        var saturationSum: CGFloat = 0
+        var brightnessSum: CGFloat = 0
 
-        mutating func add(_ color: NSColor, weight: CGFloat) {
+        mutating func add(hue: CGFloat, saturation: CGFloat, brightness: CGFloat, weight: CGFloat) {
+            let angle = hue * 2 * .pi
             self.weight += weight
-            red += color.redComponent * weight
-            green += color.greenComponent * weight
-            blue += color.blueComponent * weight
+            cosSum += cos(angle) * weight
+            sinSum += sin(angle) * weight
+            saturationSum += saturation * weight
+            brightnessSum += brightness * weight
         }
 
-        var average: NSColor? {
-            guard weight > 0 else { return nil }
-            return NSColor(deviceRed: red / weight, green: green / weight, blue: blue / weight, alpha: 1)
+        mutating func merge(_ other: HueBucket) {
+            weight += other.weight
+            cosSum += other.cosSum
+            sinSum += other.sinSum
+            saturationSum += other.saturationSum
+            brightnessSum += other.brightnessSum
         }
+
+        var averageColor: NSColor? {
+            guard weight > 0 else { return nil }
+            var angle = atan2(sinSum, cosSum)
+            if angle < 0 { angle += 2 * .pi }
+            let hue = angle / (2 * .pi)
+            let saturation = min(max(saturationSum / weight, 0), 1)
+            let brightness = min(max(brightnessSum / weight, 0), 1)
+            return NSColor(srgbHue: hue, saturation: saturation, brightness: brightness, alpha: 1)
+        }
+    }
+}
+
+private extension NSColor {
+    /// 按 sRGB 语义从 HSB 构造颜色，避免受不同显示器 deviceRGB 色域差异干扰
+    convenience init(srgbHue hue: CGFloat, saturation: CGFloat, brightness: CGFloat, alpha: CGFloat) {
+        let h6 = (hue.truncatingRemainder(dividingBy: 1) + 1).truncatingRemainder(dividingBy: 1) * 6
+        let c = brightness * saturation
+        let x = c * (1 - abs(h6.truncatingRemainder(dividingBy: 2) - 1))
+        let m = brightness - c
+        let (r1, g1, b1): (CGFloat, CGFloat, CGFloat) = switch Int(h6) {
+        case 0: (c, x, 0)
+        case 1: (x, c, 0)
+        case 2: (0, c, x)
+        case 3: (0, x, c)
+        case 4: (x, 0, c)
+        default: (c, 0, x)
+        }
+        self.init(srgbRed: r1 + m, green: g1 + m, blue: b1 + m, alpha: alpha)
     }
 }
 
