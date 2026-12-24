@@ -157,7 +157,7 @@ private struct ShelfGroupLabel: View {
                 .fill(Color.primary.opacity(0.1))
                 .frame(width: 0.5)
         }
-        .font(.system(size: 10.5))
+        .font(.system(size: 10.5, weight: .medium, design: .default))
         .foregroundStyle(.tertiary)
         .frame(width: 14, height: ShelfCardMetrics.height)
         .padding(.top, 4)

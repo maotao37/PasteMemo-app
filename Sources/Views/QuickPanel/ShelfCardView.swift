@@ -28,14 +28,12 @@ enum ShelfCardMetrics {
 enum ShelfCardText {
     /// 卡片最多显示这么多字，再多也会被裁掉，不必交给排版
     static let previewLimit = 400
+    /// 所有文字卡统一正文尺寸与行距，避免长短文本字号跳变造成视觉杂乱
+    static let fontSize: CGFloat = 12
+    static let lineSpacing: CGFloat = 2.5
 
     static func preview(of item: ClipItem) -> String {
         String(item.content.prefix(previewLimit)).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// 一行、16 个字以内算短文字：用大字号，一眼能读完
-    static func isShort(_ text: String) -> Bool {
-        text.count <= 16 && !text.contains("\n")
     }
 }
 
@@ -115,7 +113,7 @@ struct ShelfCardView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(kind.name)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold, design: .default))
                     if item.isPinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 8.5, weight: .bold))
@@ -124,18 +122,20 @@ struct ShelfCardView: View {
                 if let shortcutNumber {
                     Text("⌘\(shortcutNumber)")
                         .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .padding(.horizontal, 5)
                         .frame(height: 15)
                         .background(Color.black.opacity(0.28), in: Capsule())
                 } else {
                     Text(formatTimeAgo(item.lastUsedAt))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .opacity(0.85)
+                        .font(.system(size: 10.5, weight: .medium, design: .default))
+                        .monospacedDigit()
+                        .opacity(0.9)
                 }
             }
             .lineLimit(1)
             .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.15), radius: 0.5, y: 0.5)
+            .shadow(color: .black.opacity(0.2), radius: 0.75, y: 0.5)
             Spacer(minLength: ShelfCardMetrics.appIconSize - 2)
         }
         .padding(.leading, 11)
@@ -143,19 +143,22 @@ struct ShelfCardView: View {
         .background(headerFill)
     }
 
-    /// 标题带底色：主色 + 顶部一层柔光，做出玻璃般的弧面质感；深色外观压暗一点不刺眼
+    /// 标题带底色：保留鲜明主色饱和度，顶部轻高光 + 底部微压深，避免大面积白雾冲淡颜色
     private var headerFill: some View {
         ZStack {
             accent
             LinearGradient(
-                colors: [Color.white.opacity(0.3), Color.white.opacity(0.04)],
+                stops: [
+                    .init(color: Color.white.opacity(isDark ? 0.12 : 0.14), location: 0),
+                    .init(color: .clear, location: 0.48),
+                    .init(color: Color.black.opacity(isDark ? 0.22 : 0.12), location: 1),
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            if isDark { Color.black.opacity(0.14) }
         }
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.black.opacity(0.08)).frame(height: 0.5)
+            Rectangle().fill(Color.black.opacity(0.12)).frame(height: 0.5)
         }
     }
 
@@ -196,14 +199,13 @@ struct ShelfCardView: View {
         }
     }
 
-    /// 文字卡：正文从左上排起，底部渐隐，最下方居中写字数
+    /// 文字卡：统一字号与字重从左上排起，底部渐隐，最下方居中写字数
     private var textFace: some View {
         let text = ShelfCardText.preview(of: item)
-        let isShort = ShelfCardText.isShort(text)
         return VStack(spacing: 0) {
             Text(text)
-                .font(isShort ? .system(size: 17, weight: .medium) : .system(size: 12))
-                .lineSpacing(isShort ? 1 : 2.5)
+                .font(.system(size: ShelfCardText.fontSize, weight: .regular, design: .default))
+                .lineSpacing(ShelfCardText.lineSpacing)
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 11)
@@ -246,7 +248,7 @@ struct ShelfCardView: View {
             .clipped()
             if let info {
                 Text(info)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
@@ -270,7 +272,7 @@ struct ShelfCardView: View {
     private var codeFace: some View {
         VStack(spacing: 0) {
             Text(highlightedCode ?? AttributedString(codeSnippet))
-                .font(.system(size: 10.5, design: .monospaced))
+                .font(.system(size: 10.5, weight: .regular, design: .monospaced))
                 .lineSpacing(2)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: true, vertical: false)
@@ -337,7 +339,7 @@ struct ShelfCardView: View {
                 .font(.system(size: 24))
                 .foregroundStyle(.orange)
             Text(SensitiveTextMask.partial(item.content))
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12, weight: .medium, design: .default))
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -348,7 +350,7 @@ struct ShelfCardView: View {
     /// 单行居中的小字说明（字数、尺寸、语言）
     private func footnote(_ text: String?) -> some View {
         Text(text ?? " ")
-            .font(.system(size: 10.5, weight: .medium))
+            .font(.system(size: 10.5, weight: .medium, design: .default))
             .monospacedDigit()
             .foregroundStyle(.tertiary)
             .lineLimit(1)
@@ -364,7 +366,7 @@ struct ShelfCardView: View {
                 .foregroundStyle(.primary)
             if let subtitle {
                 Text(subtitle)
-                    .font(.system(size: 10.5, design: monospaced ? .monospaced : .default))
+                    .font(.system(size: 10.5, weight: .regular, design: monospaced ? .monospaced : .default))
                     .foregroundStyle(.secondary)
             }
         }
@@ -459,6 +461,7 @@ struct ShelfCardView: View {
     private func pickBadge(_ order: Int) -> some View {
         Text("\(order)")
             .font(.system(size: 11, weight: .bold, design: .rounded))
+            .monospacedDigit()
             .foregroundStyle(.white)
             .frame(minWidth: 20, minHeight: 20)
             .background(Color.accentColor, in: Circle())
@@ -615,15 +618,15 @@ enum ShelfCardAccent {
         return vivid(average)
     }
 
-    /// 把主色收拢到「鲜明但不刺眼」的区间，白字压在上面才看得清
+    /// 把主色收拢到高饱和、饱满通透的区间，确保标题带鲜艳且白字清晰
     static func vivid(_ color: NSColor) -> NSColor {
         let rgb = color.usingColorSpace(.deviceRGB) ?? color
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
         rgb.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
         return NSColor(
             deviceHue: hue,
-            saturation: min(max(saturation, 0.62), 0.92),
-            brightness: min(max(brightness, 0.78), 0.94),
+            saturation: min(max(saturation, 0.80), 0.98),
+            brightness: min(max(brightness, 0.78), 0.88),
             alpha: 1
         )
     }
@@ -691,19 +694,19 @@ struct ShelfCardKind {
 }
 
 extension ShelfCardKind.Tone {
-    /// 标题带兜底用的类型色
+    /// 标题带兜底用的类型色：采用更饱满的高对比色阶，避免白字压底时发淡
     var base: Color {
         switch self {
-        case .amber: Color(hex: 0xF59E0B)
-        case .pink: Color(hex: 0xEC4899)
-        case .blue: Color(hex: 0x3B82F6)
-        case .violet: Color(hex: 0x8B5CF6)
-        case .teal: Color(hex: 0x14B8A6)
-        case .slate: Color(hex: 0x64748B)
-        case .orange: Color(hex: 0xF97316)
-        case .red: Color(hex: 0xEF4444)
-        case .emerald: Color(hex: 0x10B981)
-        case .gray: Color(hex: 0x6B7280)
+        case .amber: Color(hex: 0xEA8C00)
+        case .pink: Color(hex: 0xE11D74)
+        case .blue: Color(hex: 0x2563EB)
+        case .violet: Color(hex: 0x7C3AED)
+        case .teal: Color(hex: 0x0D9488)
+        case .slate: Color(hex: 0x475569)
+        case .orange: Color(hex: 0xEA580C)
+        case .red: Color(hex: 0xDC2626)
+        case .emerald: Color(hex: 0x059669)
+        case .gray: Color(hex: 0x4B5563)
         }
     }
 }
