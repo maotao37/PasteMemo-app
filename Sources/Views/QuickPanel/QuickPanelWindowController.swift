@@ -61,6 +61,8 @@ final class QuickPanelLayoutState: ObservableObject {
     @Published var presentation: QuickPanelPresentation = .window
     /// 贴边条贴在哪条边，决定预览朝哪个方向展开
     @Published var shelfDock: ShelfPlacement.Dock = .bottom
+    /// 面板长时间隐藏后进入休眠态，卸载贴边条卡片与预览重视图以释放 CoreAnimation / IOSurface 内存
+    @Published var isHibernated: Bool = false
     init(width: CGFloat) { self.width = width }
     var shouldShowPreview: Bool { width >= QUICK_PANEL_PREVIEW_BREAKPOINT }
     var isShelf: Bool { presentation == .shelf }
@@ -205,6 +207,9 @@ final class QuickPanelWindowController {
     /// Finder」会把这两种意图混为一谈——Finder 搜索框粘贴因此完全失效（只默默建了个文件）。
     private(set) var previousFocusIsTextInput = false
     private var isWarmedUp = false
+    /// 面板隐藏后延迟进入视图休眠与缓存瘦身的后台任务，避免短时间内频繁呼出时反复重建
+    private var hibernationTask: Task<Void, Never>?
+    private static let IDLE_HIBERNATION_DELAY_SECONDS: TimeInterval = 15
     var isPinned = false {
         didSet {
             guard isPinned != oldValue else { return }
@@ -321,6 +326,41 @@ final class QuickPanelWindowController {
         panel.orderOut(nil)
         self.panel = panel
         isWarmedUp = true
+        // 登录自启或长时间未呼出时，预热完成后同样在空闲窗口后进入休眠，避免空挂常驻图层
+        scheduleIdleHibernation()
+    }
+
+    /// 取消待执行的休眠与缓存回收；若当前已休眠，则在窗口展示前同步唤醒视图以防首帧闪白
+    private func wakeFromHibernationIfNeeded(for panel: NSPanel) {
+        hibernationTask?.cancel()
+        hibernationTask = nil
+        ImageCache.shared.cancelIdleMemoryTrim()
+        guard layoutState?.isHibernated == true else { return }
+        layoutState?.isHibernated = false
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+    }
+
+    /// 面板隐藏后延迟卸载重视图并裁剪大图预览缓存，兼顾高频呼出零延迟与后台低常驻内存
+    private func scheduleIdleHibernation(delaySeconds: TimeInterval = IDLE_HIBERNATION_DELAY_SECONDS) {
+        hibernationTask?.cancel()
+        hibernationTask = Task { @MainActor [weak self] in
+            let nanos = UInt64(max(0, delaySeconds) * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: nanos)
+            guard !Task.isCancelled, let self else { return }
+            guard self.panel?.isVisible != true, !self.isPinned, !self.isSlidingOut else { return }
+            if self.layoutState?.isHibernated == false {
+                self.layoutState?.isHibernated = true
+                self.panel?.contentView?.layoutSubtreeIfNeeded()
+            }
+            let mainVisible = WindowManager.shared.window(for: "main")?.isVisible == true
+            if !mainVisible {
+                ImageCache.shared.trimIdleCachesNow()
+                SyntaxHighlighter.clearCache()
+            } else {
+                ImageCache.shared.reclaimFreedMemory()
+            }
+        }
     }
 
     func show(clipboardManager: ClipboardManager, modelContainer: ModelContainer) {
@@ -346,6 +386,7 @@ final class QuickPanelWindowController {
 
         guard let panel else { return }
 
+        wakeFromHibernationIfNeeded(for: panel)
         applyPresentation(presentation, to: panel)
         let shelfDock: ShelfPlacement.Dock? = presentation == .shelf
             ? positionShelf(panel, edge: shelfEdge, focus: focus)
@@ -523,6 +564,7 @@ final class QuickPanelWindowController {
         // dismissAndPaste 自己 activate 目标 App。
         orderOutAvoidingKeyProposal(panel, restoreFocus: force)
         HotkeyManager.shared.isQuickPanelVisible = false
+        scheduleIdleHibernation()
     }
 
     /// 贴边条主动关闭时滑回所贴的那条边。投影是子窗口，跟着一起走。
@@ -555,6 +597,7 @@ final class QuickPanelWindowController {
                 self.shadowPanel?.orderOut(nil)
                 keyable?.refuseKey = self.isPinned
                 self.isSlidingOut = false
+                self.scheduleIdleHibernation()
             }
         })
     }

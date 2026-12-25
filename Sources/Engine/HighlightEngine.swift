@@ -8,13 +8,27 @@ struct HighlightToken: Sendable {
     let scope: String?
 }
 
-// MARK: - 独立非隔离语法高亮核心（供主线程与后台 Actor 各自独占使用）
+// MARK: - 共享线程安全语法高亮核心（单 JSVirtualMachine + 空闲自动回收）
 
-/// 封装独立的 JSVirtualMachine 与 JSContext，避免跨线程共享同一虚拟机或把高亮任务推回主线程。
-final class HighlightJSCore {
-    private let jsSource: String
+/// 封装单一 JSVirtualMachine 与 JSContext，通过串行锁供主线程检测与后台 Actor 高亮共用，
+/// 避免同时常驻两份 highlight.js 虚拟机；并在空闲超时后自动释放 VM 与缓存，归还 WebKit Malloc 内存。
+final class HighlightJSCore: @unchecked Sendable {
+    static let shared = HighlightJSCore(onIdleRelease: {
+        Task { @MainActor in
+            SyntaxHighlighter.clearCache()
+        }
+    })
+
+    /// 默认空闲回收阈值（秒）：60 秒无语法检测或高亮调用则释放 JS VM
+    static let defaultIdleReleaseInterval: TimeInterval = 60
+
+    private let lock = NSLock()
+    private let jsSourceProvider: @Sendable () -> String
+    private let idleReleaseInterval: TimeInterval
     private var cachedVM: JSVirtualMachine?
     private var cachedContext: JSContext?
+    private var idleReleaseWorkItem: DispatchWorkItem?
+    private let onIdleRelease: (@Sendable () -> Void)?
 
     /// LRU 缓存：哈希键 → 解析后的 Token 列表
     private var highlightCache: [Int: [HighlightToken]] = [:]
@@ -29,8 +43,54 @@ final class HighlightJSCore {
         "diff", "makefile", "perl",
     ]
 
-    init(jsSource: String) {
-        self.jsSource = jsSource
+    init(
+        jsSourceProvider: @escaping @Sendable () -> String = HighlightJSCore.loadBundledJSSource,
+        idleReleaseInterval: TimeInterval = HighlightJSCore.defaultIdleReleaseInterval,
+        onIdleRelease: (@Sendable () -> Void)? = nil
+    ) {
+        self.jsSourceProvider = jsSourceProvider
+        self.idleReleaseInterval = idleReleaseInterval
+        self.onIdleRelease = onIdleRelease
+    }
+
+    convenience init(
+        jsSource: String,
+        idleReleaseInterval: TimeInterval = HighlightJSCore.defaultIdleReleaseInterval,
+        onIdleRelease: (@Sendable () -> Void)? = nil
+    ) {
+        self.init(
+            jsSourceProvider: { jsSource },
+            idleReleaseInterval: idleReleaseInterval,
+            onIdleRelease: onIdleRelease
+        )
+    }
+
+    /// 当前是否持有活跃的 JavaScriptCore 虚拟机（用于状态观测与单元测试）
+    var hasActiveVM: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cachedVM != nil && cachedContext != nil
+    }
+
+    /// 立即释放 JSContext、JSVirtualMachine 与 Token 缓存，回收常驻 WebKit Malloc 内存
+    func releaseIdleResourcesNow() {
+        var didRelease = false
+        lock.lock()
+        idleReleaseWorkItem?.cancel()
+        idleReleaseWorkItem = nil
+        if cachedVM != nil || cachedContext != nil || !highlightCache.isEmpty {
+            cachedContext = nil
+            cachedVM = nil
+            highlightCache.removeAll()
+            cacheKeys.removeAll()
+            didRelease = true
+        }
+        lock.unlock()
+
+        if didRelease {
+            onIdleRelease?()
+            ImageCache.shared.reclaimFreedMemory()
+        }
     }
 
     static func loadBundledJSSource() -> String {
@@ -50,7 +110,13 @@ final class HighlightJSCore {
     }
 
     func detectLanguage(_ code: String) -> DetectionResult? {
-        let ctx = getContext()
+        lock.lock()
+        defer {
+            scheduleIdleReleaseLocked()
+            lock.unlock()
+        }
+
+        let ctx = getContextLocked()
         // 直接注入 JS 全局变量，省去多轮字符串转义与大段脚本拼接拷贝
         ctx.setObject(code, forKeyedSubscript: "__pmDetectCode" as NSString)
         ctx.setObject(candidateLanguages, forKeyedSubscript: "__pmCandidateLangs" as NSString)
@@ -74,6 +140,13 @@ final class HighlightJSCore {
         hasher.combine(language)
         hasher.combine(code)
         let cacheKey = hasher.finalize()
+
+        lock.lock()
+        defer {
+            scheduleIdleReleaseLocked()
+            lock.unlock()
+        }
+
         if let cached = highlightCache[cacheKey] {
             if let idx = cacheKeys.firstIndex(of: cacheKey) {
                 cacheKeys.remove(at: idx)
@@ -82,7 +155,7 @@ final class HighlightJSCore {
             return cached
         }
 
-        let ctx = getContext()
+        let ctx = getContextLocked()
         // 通过上下文变量传参，零字符串转义开销
         ctx.setObject(code, forKeyedSubscript: "__pmCode" as NSString)
         ctx.setObject(language, forKeyedSubscript: "__pmLang" as NSString)
@@ -94,11 +167,11 @@ final class HighlightJSCore {
         else { return [HighlightToken(text: code, scope: nil)] }
 
         let tokens = parseTokens(from: html)
-        putCache(cacheKey, tokens)
+        putCacheLocked(cacheKey, tokens)
         return tokens
     }
 
-    private func putCache(_ key: Int, _ tokens: [HighlightToken]) {
+    private func putCacheLocked(_ key: Int, _ tokens: [HighlightToken]) {
         if highlightCache[key] != nil {
             cacheKeys.removeAll { $0 == key }
         } else if cacheKeys.count >= maxCacheSize, let oldest = cacheKeys.first {
@@ -107,6 +180,23 @@ final class HighlightJSCore {
         }
         highlightCache[key] = tokens
         cacheKeys.append(key)
+    }
+
+    /// 重置空闲释放计时器（必须在持有 `lock` 时调用）
+    private func scheduleIdleReleaseLocked() {
+        idleReleaseWorkItem?.cancel()
+        guard idleReleaseInterval > 0 else {
+            idleReleaseWorkItem = nil
+            return
+        }
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.releaseIdleResourcesNow()
+        }
+        idleReleaseWorkItem = workItem
+        DispatchQueue.global(qos: .utility).asyncAfter(
+            deadline: .now() + idleReleaseInterval,
+            execute: workItem
+        )
     }
 
     private func parseTokens(from html: String) -> [HighlightToken] {
@@ -174,12 +264,13 @@ final class HighlightJSCore {
             .replacingOccurrences(of: "&#39;", with: "'")
     }
 
-    private func getContext() -> JSContext {
+    private func getContextLocked() -> JSContext {
         if let ctx = cachedContext { return ctx }
         let vm = JSVirtualMachine()!
         let ctx = JSContext(virtualMachine: vm)!
         ctx.exceptionHandler = { _, _ in }
-        ctx.evaluateScript(jsSource)
+        // 按需从资源包加载 highlight.min.js，避免在 VM 释放后仍在堆上长期保留一份 167KB 源码字符串
+        ctx.evaluateScript(jsSourceProvider())
         cachedVM = vm
         cachedContext = ctx
         return ctx
@@ -188,16 +279,15 @@ final class HighlightJSCore {
 
 // MARK: - 主线程共享引擎入口
 
-/// 主线程同步检测与高亮入口（保持既有对外接口兼容）
+/// 主线程同步检测与高亮入口（复用全局单一 HighlightJSCore，不再额外常驻第二份 JS VM）
 @MainActor
 final class HighlightEngine {
     static let shared = HighlightEngine()
 
-    static let bundledJSSource: String = HighlightJSCore.loadBundledJSSource()
     private let core: HighlightJSCore
 
     private init() {
-        core = HighlightJSCore(jsSource: Self.bundledJSSource)
+        core = HighlightJSCore.shared
     }
 
     typealias DetectionResult = HighlightJSCore.DetectionResult

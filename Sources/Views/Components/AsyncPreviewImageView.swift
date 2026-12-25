@@ -70,13 +70,17 @@ struct AsyncPreviewImageView: View {
         isLoading = true
 
         if let data {
-            if let cachedThumbnail = ImageCache.shared.cachedThumbnail(for: cacheKey, size: thumbnailSize) {
-                thumbnail = cachedThumbnail
-            } else {
-                let thumbnailTask = ImageCache.shared.thumbnailTask(for: data, key: cacheKey, size: thumbnailSize)
-                _ = await thumbnailTask.value
-                guard !Task.isCancelled else { return }
-                thumbnail = ImageCache.shared.cachedThumbnail(for: cacheKey, size: thumbnailSize)
+            // 当缩略图尺寸不小于目标预览尺寸时（如贴边条卡片、瀑布流格），跳过过渡缩略图直接解码预览图，
+            // 避免同一张图按同一分辨率重复解码两次并在缓存中占双份内存。
+            if thumbnailSize < maxPixelSize {
+                if let cachedThumbnail = ImageCache.shared.cachedThumbnail(for: cacheKey, size: thumbnailSize) {
+                    thumbnail = cachedThumbnail
+                } else {
+                    let thumbnailTask = ImageCache.shared.thumbnailTask(for: data, key: cacheKey, size: thumbnailSize)
+                    _ = await thumbnailTask.value
+                    guard !Task.isCancelled else { return }
+                    thumbnail = ImageCache.shared.cachedThumbnail(for: cacheKey, size: thumbnailSize)
+                }
             }
 
             let previewTask = ImageCache.shared.previewTask(for: data, key: cacheKey, maxDimension: maxPixelSize)

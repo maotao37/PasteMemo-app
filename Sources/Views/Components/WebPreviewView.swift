@@ -5,13 +5,28 @@ import WebKit
 final class WebPreviewPool {
     static let shared = WebPreviewPool()
 
-    private let webView: WKWebView
+    /// 懒创建并支持闲置释放的共享 WKWebView，避免链接预览关闭后长期常驻 WebKit 内存与子进程
+    private var webView: WKWebView?
     private let coordinator = Coordinator()
     private weak var activeContainer: NSView?
+    private var idleReleaseTask: Task<Void, Never>?
     var readinessHandler: ((Bool) -> Void)?
     private var readyToken = 0
 
+    /// 脱离视图树后等待回收的缓冲时长（秒），连续浏览多个链接时复用同一实例
+    private static let IDLE_RELEASE_DELAY_SECONDS: TimeInterval = 30
+
     private init() {
+        coordinator.pool = self
+    }
+
+    /// 当前是否持有活跃的 WKWebView 实例（用于测试与状态观测）
+    var hasActiveWebView: Bool {
+        webView != nil
+    }
+
+    private func ensureWebView() -> WKWebView {
+        if let webView { return webView }
         let config = WKWebViewConfiguration()
         config.mediaTypesRequiringUserActionForPlayback = .all
         let prefs = WKWebpagePreferences()
@@ -59,20 +74,24 @@ final class WebPreviewPool {
         config.userContentController.addUserScript(viewportScript)
         config.userContentController.addUserScript(muteScript)
 
-        webView = WKWebView(frame: .zero, configuration: config)
+        let created = WKWebView(frame: .zero, configuration: config)
         // Anti-bot guards on sites like baidu.com serve a blank body to the
         // default WKWebView UA (it contains AppleWebKit without Version/…,
         // matching no real Safari release). Pretend to be a stock macOS
         // Safari so we receive the real page markup.
-        webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
-        webView.allowsMagnification = true
-        webView.allowsBackForwardNavigationGestures = false
-        webView.setValue(false, forKey: "drawsBackground")
-        webView.navigationDelegate = coordinator
-        coordinator.pool = self
+        created.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+        created.allowsMagnification = true
+        created.allowsBackForwardNavigationGestures = false
+        created.setValue(false, forKey: "drawsBackground")
+        created.navigationDelegate = coordinator
+        webView = created
+        return created
     }
 
     func attach(to container: NSView) {
+        idleReleaseTask?.cancel()
+        idleReleaseTask = nil
+        let webView = ensureWebView()
         if webView.superview !== container {
             webView.stopLoading()
             webView.loadHTMLString("", baseURL: nil)
@@ -90,11 +109,12 @@ final class WebPreviewPool {
         // Offline mode is a hard cut — we never reach the network for previews
         // when the user has flipped the master switch in Privacy.
         if UserDefaults.standard.bool(forKey: "offlineModeEnabled") {
-            webView.stopLoading()
+            webView?.stopLoading()
             coordinator.loadedURL = nil
             notifyReady(false)
             return
         }
+        let webView = ensureWebView()
         if coordinator.loadedURL == url { return }
         webView.stopLoading()
         coordinator.loadedURL = url
@@ -107,9 +127,34 @@ final class WebPreviewPool {
             return
         }
         coordinator.loadedURL = nil
-        webView.stopLoading()
-        webView.removeFromSuperview()
+        webView?.stopLoading()
+        webView?.loadHTMLString("", baseURL: nil)
+        webView?.removeFromSuperview()
         activeContainer = nil
+        scheduleIdleRelease()
+    }
+
+    /// 立即释放当前闲置的 WKWebView 实例（仅在未挂载到任何容器时生效）
+    func releaseIdleWebViewNow() {
+        idleReleaseTask?.cancel()
+        idleReleaseTask = nil
+        guard activeContainer == nil, let webView else { return }
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.removeFromSuperview()
+        self.webView = nil
+        coordinator.loadedURL = nil
+        ImageCache.shared.reclaimFreedMemory()
+    }
+
+    private func scheduleIdleRelease(delaySeconds: TimeInterval = IDLE_RELEASE_DELAY_SECONDS) {
+        idleReleaseTask?.cancel()
+        idleReleaseTask = Task { @MainActor [weak self] in
+            let nanos = UInt64(max(0, delaySeconds) * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: nanos)
+            guard !Task.isCancelled, let self else { return }
+            self.releaseIdleWebViewNow()
+        }
     }
 
     fileprivate func markReadyAfterFirstPaint() {

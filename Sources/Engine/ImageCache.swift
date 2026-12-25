@@ -5,12 +5,15 @@ import ImageIO
 final class ImageCache: @unchecked Sendable {
     static let shared = ImageCache()
 
+    /// 轻量缩略图与小图缓存（列表行缩略图、favicon、视频封面等），后台静默时保留以避免首屏闪烁
     private let cache = NSCache<NSString, NSImage>()
+    /// 大尺寸预览图独立缓存（贴边条/瀑布流/预览区/详情页），按物理内存自适应预算并在后台空闲时可安全清空
+    private let previewCache = NSCache<NSString, NSImage>()
     /// File-list thumbnails (`fileThumbnail`) get their own cache: a Finder copy can list
     /// thousands of images, and scrolling through them in the shared cache would evict the
     /// list-row thumbnails and previews, which then decode again. Each one is ~10–16 KB.
     private let fileThumbnails = NSCache<NSString, NSImage>()
-    /// 系统文件扩展名图标独立缓存，避免挤占解码位图的 96MB 缓存槽位
+    /// 系统文件扩展名图标独立缓存，避免挤占解码位图的缓存槽位
     private let iconCache = NSCache<NSString, NSImage>()
     private var previewTasks: [String: Task<Void, Never>] = [:]
     private var thumbnailTasks: [String: Task<Void, Never>] = [:]
@@ -21,14 +24,53 @@ final class ImageCache: @unchecked Sendable {
     private var keyGenerations: [String: Int] = [:]
     private let taskQueue = DispatchQueue(label: "ImageCache.tasks")
     private let videoMetadataQueue = DispatchQueue(label: "ImageCache.videoMetadata")
+    /// 延迟执行空闲缓存裁剪的调度任务，由 `taskQueue` 串行保护
+    private var idleTrimWorkItem: DispatchWorkItem?
+
+    /// 解码位图缓存预算配置
+    struct CacheBudget: Equatable {
+        let thumbnailBytes: Int
+        let previewBytes: Int
+        let thumbnailCount: Int
+        let previewCount: Int
+    }
+
+    /// 根据机器物理内存动态给出解码位图预算，避免 8 GB 内存设备长期囤积近百 MB 解码位图
+    static func recommendedCacheBudget(physicalMemoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory) -> CacheBudget {
+        let gib: UInt64 = 1024 * 1024 * 1024
+        if physicalMemoryBytes <= 8 * gib {
+            return CacheBudget(
+                thumbnailBytes: 8 * 1024 * 1024,
+                previewBytes: 20 * 1024 * 1024,
+                thumbnailCount: 120,
+                previewCount: 40
+            )
+        } else if physicalMemoryBytes <= 16 * gib {
+            return CacheBudget(
+                thumbnailBytes: 12 * 1024 * 1024,
+                previewBytes: 36 * 1024 * 1024,
+                thumbnailCount: 160,
+                previewCount: 70
+            )
+        } else {
+            return CacheBudget(
+                thumbnailBytes: 12 * 1024 * 1024,
+                previewBytes: 52 * 1024 * 1024,
+                thumbnailCount: 200,
+                previewCount: 100
+            )
+        }
+    }
 
     private init() {
-        cache.countLimit = 200
-        // 上限按「解码后位图」真实占用计（见 decodedCost）。之前用压缩字节当 cost，
-        // 50MB 的「上限」实际能囤 300MB~1GB+ 的解码位图才淘汰 —— 内存失控的主因。
-        cache.totalCostLimit = 96 * 1024 * 1024 // 96MB（解码位图真实预算，足够当前可见工作集，封住峰值）
-        fileThumbnails.countLimit = 500
-        fileThumbnails.totalCostLimit = 8 * 1024 * 1024
+        let budget = Self.recommendedCacheBudget()
+        // 上限按「解码后位图」真实占用计（见 decodedCost），并拆分为轻缩略图与大预览图两档预算
+        cache.countLimit = budget.thumbnailCount
+        cache.totalCostLimit = budget.thumbnailBytes
+        previewCache.countLimit = budget.previewCount
+        previewCache.totalCostLimit = budget.previewBytes
+        fileThumbnails.countLimit = 300
+        fileThumbnails.totalCostLimit = 6 * 1024 * 1024
         iconCache.countLimit = 256
     }
 
@@ -46,18 +88,31 @@ final class ImageCache: @unchecked Sendable {
         return max(1, maxPixels) * 4
     }
 
+    /// 根据缩略图边长决定落入轻缩略图池还是大预览池，避免大尺寸过渡缩略图在空闲时无法被回收
+    private func thumbnailStore(for size: CGFloat) -> NSCache<NSString, NSImage> {
+        size >= 160 ? previewCache : cache
+    }
+
     func thumbnail(for data: Data, key: String, size: CGFloat = 36) -> NSImage? {
         let cacheKey = thumbnailCacheKey(for: key, size: size)
-        if let cached = cache.object(forKey: cacheKey) { return cached }
+        let store = thumbnailStore(for: size)
+        if let cached = store.object(forKey: cacheKey) { return cached }
 
-        guard let source = downsample(data: data, maxPixelSize: size * 2) ?? NSImage(data: data) else { return nil }
-        let thumb = resize(source, to: size)
-        cache.setObject(thumb, forKey: cacheKey, cost: decodedCost(thumb))
+        // 优先由 ImageIO 直接按目标像素等比采样，避免再经 NSImage.lockFocus() 二次光栅化产生多余的 CG Raster Data
+        let thumb: NSImage
+        if let downsampled = downsample(data: data, maxPixelSize: size * 2) {
+            thumb = downsampled
+        } else if let fallback = NSImage(data: data) {
+            thumb = resize(fallback, to: size)
+        } else {
+            return nil
+        }
+        store.setObject(thumb, forKey: cacheKey, cost: decodedCost(thumb))
         return thumb
     }
 
     func cachedThumbnail(for key: String, size: CGFloat) -> NSImage? {
-        cache.object(forKey: thumbnailCacheKey(for: key, size: size))
+        thumbnailStore(for: size).object(forKey: thumbnailCacheKey(for: key, size: size))
     }
 
     /// Small thumbnail of an image file for a file-list row (the multi-file preview). ImageIO
@@ -100,25 +155,67 @@ final class ImageCache: @unchecked Sendable {
         }
     }
 
+    /// 立即清空可再生的大图预览与文件列表缩略图缓存，保留轻量列表小图，并归还 malloc 空闲页
+    nonisolated func trimIdleCachesNow() {
+        previewCache.removeAllObjects()
+        fileThumbnails.removeAllObjects()
+        reclaimFreedMemory()
+    }
+
+    /// 安排后台静默期后的缓存瘦身：关闭面板或主窗口后若一段时间内未再次打开，主动释放大图位图
+    /// - Parameters:
+    ///   - delaySeconds: 延迟秒数，给连续快速呼出留出缓冲期避免反复解码
+    ///   - shouldTrim: 真正执行前的二次确认回调（返回 false 则跳过，例如面板或主窗口此刻已重新可见）
+    nonisolated func scheduleIdleMemoryTrim(
+        delaySeconds: TimeInterval = 12,
+        shouldTrim: (@Sendable () async -> Bool)? = nil
+    ) {
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if let shouldTrim {
+                Task { @Sendable [weak self] in
+                    guard let self, await shouldTrim() else { return }
+                    self.trimIdleCachesNow()
+                }
+            } else {
+                self.trimIdleCachesNow()
+            }
+        }
+        taskQueue.sync {
+            idleTrimWorkItem?.cancel()
+            idleTrimWorkItem = workItem
+        }
+        let delay = max(0, delaySeconds)
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: workItem)
+    }
+
+    /// 取消尚未触发的空闲缓存瘦身（面板或主窗口重新打开时调用）
+    nonisolated func cancelIdleMemoryTrim() {
+        taskQueue.sync {
+            idleTrimWorkItem?.cancel()
+            idleTrimWorkItem = nil
+        }
+    }
+
     func cachedPreview(for key: String, maxDimension: CGFloat) -> NSImage? {
-        cache.object(forKey: previewCacheKey(for: key, maxDimension: maxDimension))
+        previewCache.object(forKey: previewCacheKey(for: key, maxDimension: maxDimension))
     }
 
     func preview(for data: Data, key: String, maxDimension: CGFloat) -> NSImage? {
         let cacheKey = previewCacheKey(for: key, maxDimension: maxDimension)
-        if let cached = cache.object(forKey: cacheKey) { return cached }
+        if let cached = previewCache.object(forKey: cacheKey) { return cached }
 
         guard let image = downsample(data: data, maxPixelSize: maxDimension * 2) ?? NSImage(data: data) else {
             return nil
         }
-        cache.setObject(image, forKey: cacheKey, cost: decodedCost(image))
+        previewCache.setObject(image, forKey: cacheKey, cost: decodedCost(image))
         return image
     }
 
     func previewTask(for data: Data, key: String, maxDimension: CGFloat) -> Task<Void, Never> {
         let cacheKey = previewCacheKey(for: key, maxDimension: maxDimension)
         let taskKey = cacheKey as String
-        if cache.object(forKey: cacheKey) != nil { return Task {} }
+        if previewCache.object(forKey: cacheKey) != nil { return Task {} }
 
         return taskQueue.sync {
             if let existing = previewTasks[taskKey] { return existing }
@@ -134,7 +231,7 @@ final class ImageCache: @unchecked Sendable {
 
     func preview(forFileAt url: URL, key: String, maxDimension: CGFloat) -> NSImage? {
         let cacheKey = previewCacheKey(for: key, maxDimension: maxDimension)
-        if let cached = cache.object(forKey: cacheKey) { return cached }
+        if let cached = previewCache.object(forKey: cacheKey) { return cached }
 
         // Downsample from the file URL. Reading Data(contentsOf:) first retains the
         // full source alongside the decoded bitmap and can spike hundreds of MB for
@@ -142,14 +239,14 @@ final class ImageCache: @unchecked Sendable {
         guard let image = downsample(fileAt: url, maxPixelSize: maxDimension * 2) else {
             return nil
         }
-        cache.setObject(image, forKey: cacheKey, cost: decodedCost(image))
+        previewCache.setObject(image, forKey: cacheKey, cost: decodedCost(image))
         return image
     }
 
     func previewTask(forFileAt url: URL, key: String, maxDimension: CGFloat) -> Task<Void, Never> {
         let cacheKey = previewCacheKey(for: key, maxDimension: maxDimension)
         let taskKey = "filepreview_\(cacheKey)" as String
-        if cache.object(forKey: cacheKey) != nil { return Task {} }
+        if previewCache.object(forKey: cacheKey) != nil { return Task {} }
 
         return taskQueue.sync {
             if let existing = previewTasks[taskKey] { return existing }
@@ -166,7 +263,7 @@ final class ImageCache: @unchecked Sendable {
     func thumbnailTask(for data: Data, key: String, size: CGFloat) -> Task<Void, Never> {
         let cacheKey = thumbnailCacheKey(for: key, size: size)
         let taskKey = cacheKey as String
-        if cache.object(forKey: cacheKey) != nil { return Task {} }
+        if thumbnailStore(for: size).object(forKey: cacheKey) != nil { return Task {} }
 
         return taskQueue.sync {
             if let existing = thumbnailTasks[taskKey] { return existing }

@@ -526,6 +526,11 @@ struct QuickPanelView: View {
 
     @ViewBuilder
     private var panelContent: some View {
+        if layoutState.isHibernated {
+            // 隐藏休眠态下卸载列表、贴边条卡片与预览子树，释放离屏图层与图片引用
+            Color.clear
+                .frame(minWidth: layoutState.isShelf ? 0 : 360, minHeight: layoutState.isShelf ? 0 : 420)
+        } else {
         VStack(spacing: 0) {
             ZStack {
             // 编辑时列表只藏不拆：拆掉再建会丢滚动位置，退出编辑时列表从顶部重来、
@@ -608,6 +613,7 @@ struct QuickPanelView: View {
         }
         // 贴边条的高度是固定的 246（编辑时临时长高），窗口形态的最小尺寸限制不能套给它
         .frame(minWidth: layoutState.isShelf ? 0 : 360, minHeight: layoutState.isShelf ? 0 : 420)
+        }
     }
 
     @ViewBuilder

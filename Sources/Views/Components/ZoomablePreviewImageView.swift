@@ -428,7 +428,8 @@ struct ZoomablePreviewImageView: View {
 
     @MainActor
     private func loadInMemoryPreview(data: Data, cacheKey: String) async {
-        if thumbnail == nil {
+        // 缩略图尺寸不小于最终预览尺寸时跳过过渡解码，防止同图双份解码占内存
+        if thumbnail == nil, thumbnailSize < maxPixelSize {
             if let cachedThumb = ImageCache.shared.cachedThumbnail(for: cacheKey, size: thumbnailSize) {
                 thumbnail = cachedThumb
             } else {

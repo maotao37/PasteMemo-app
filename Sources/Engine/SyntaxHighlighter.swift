@@ -1,13 +1,11 @@
 import AppKit
 
-/// 在独立后台 Actor 串行执行语法高亮，避免占用主线程导致列表/预览卡顿
+/// 在独立后台 Actor 串行执行语法高亮，复用全局唯一 HighlightJSCore，避免双份 JS VM 常驻内存
 actor SyntaxHighlightWorker {
     static let shared = SyntaxHighlightWorker()
 
-    private lazy var core = HighlightJSCore(jsSource: HighlightJSCore.loadBundledJSSource())
-
     func highlight(code: String, language: String) -> [HighlightToken] {
-        core.highlight(code, language: language)
+        HighlightJSCore.shared.highlight(code, language: language)
     }
 }
 
@@ -296,6 +294,12 @@ enum SyntaxHighlighter {
         let final = NSAttributedString(attributedString: result)
         putCache(cacheKey, final)
         return final
+    }
+
+    /// 清空已缓存的高亮富文本（面板/窗口长时间休眠时释放内存）
+    static func clearCache() {
+        attrStringCache.removeAll()
+        cacheOrder.removeAll()
     }
 
     private static func putCache(_ key: Int, _ value: NSAttributedString) {

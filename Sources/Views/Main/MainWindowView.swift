@@ -122,6 +122,7 @@ struct MainWindowView: View {
             ToastCenter.shared.show(ToastDescriptor(message: L10n.tr("action.copied"), icon: .success))
         }
         .onAppear {
+            ImageCache.shared.cancelIdleMemoryTrim()
             store.sortPinnedFirst = true
             store.isActive = true
             store.configure(modelContext: modelContext)
@@ -276,8 +277,14 @@ struct MainWindowView: View {
             }
             OptionKeyMonitor.shared.isOptionPressed = false
             CommandPalettePanel.shared.hide()
-            // 关闭主窗口时归还浏览历史产生的解码脏页（与快捷面板 dismiss 保持一致）
+            // 关闭主窗口时先归还已释放脏页，并在后台静默一段时间后主动回收大图预览缓存
             ImageCache.shared.reclaimFreedMemory()
+            ImageCache.shared.scheduleIdleMemoryTrim(delaySeconds: 12) {
+                await MainActor.run {
+                    !QuickPanelWindowController.shared.isVisible
+                        && WindowManager.shared.window(for: "main")?.isVisible != true
+                }
+            }
         }
         .toolbar {
             ToolbarItem(placement: .automatic) {

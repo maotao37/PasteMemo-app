@@ -106,16 +106,19 @@ struct ShelfCardView: View {
                 .clipped()
         }
         .frame(width: width, height: ShelfCardMetrics.height)
-        .background(surfaceFill)
         .clipShape(cardShape)
         .overlay(rim)
         .overlay(focusRing)
         .overlay(alignment: .bottomTrailing) {
             if let pickOrder { pickBadge(pickOrder) }
         }
-        // 整张卡片合成后再投影，避免内部每层各自出影子
-        .compositingGroup()
-        .shadow(color: shadowColor, radius: elevated ? 14 : 7, y: elevated ? 7 : 3)
+        // 投影挂在底层不透明卡片形状上而非整树外层：避免使用 .compositingGroup() 为每张卡片
+        // 额外创建 864 KB 离屏合成层，同时也不会让内部文字、图标与描边各自产生杂散影子。
+        .background {
+            cardShape
+                .fill(surfaceFill)
+                .shadow(color: shadowColor, radius: elevated ? 14 : 7, y: elevated ? 7 : 3)
+        }
         .scaleEffect(isHovered ? 1.018 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: isHovered)
         .animation(.easeOut(duration: 0.16), value: isFocused)
@@ -253,9 +256,11 @@ struct ShelfCardView: View {
             AsyncPreviewImageView(
                 data: item.imageData,
                 cacheKey: item.itemID,
-                maxPixelSize: 480,
+                // 卡片宽 236pt，ImageCache 内部会 ×2 适配 Retina；传 260 即解码 520px，
+                // 刚好覆盖 2x 屏且留有余量，单张位图内存降至原先 480（→960px）的约 1/3.4。
+                maxPixelSize: 260,
                 cornerRadius: 0,
-                thumbnailSize: 480,
+                thumbnailSize: 260,
                 fallbackFileURL: item.imageData == nil ? item.sourceImageFileURL : nil,
                 contentMode: .fill
             )
@@ -431,9 +436,9 @@ struct ShelfCardView: View {
 
     // MARK: - 描边、焦点、投影
 
-    /// 卡片底色：浅色为干净纯白，深色为细腻深灰，在通透毛玻璃上呈现鲜明浮起层次
+    /// 卡片底色：浅色为干净纯白，深色为不透明细腻深灰，确保底层卡片投影不透出且层次清晰
     private var surfaceFill: Color {
-        isDark ? Color(white: 0.16).opacity(0.96) : Color.white
+        isDark ? Color(white: 0.16) : Color.white
     }
 
     /// 外沿一圈极淡轮廓线：轻柔勾勒卡片边界，不抢焦点框风头
